@@ -228,3 +228,95 @@ func TestSaveLoadReport(t *testing.T) {
 		t.Errorf("after cascade delete: got %v, want ErrNotExist", err)
 	}
 }
+
+func TestGameApplications(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+
+	st, err := NewSQLiteStore(dbPath, false)
+	if err != nil {
+		t.Fatalf("create store: %v", err)
+	}
+	defer st.Close()
+
+	if err := st.CreateGame(ctx, "g1", "Test Game", DefaultMasterSeed); err != nil {
+		t.Fatalf("create game: %v", err)
+	}
+
+	// Empty queue returns ErrNotExist.
+	if _, err := st.NextApplication(ctx, "g1"); !errors.Is(err, cerrs.ErrNotExist) {
+		t.Fatalf("NextApplication empty: got %v, want ErrNotExist", err)
+	}
+
+	// Invalid tech levels are rejected by CHECK constraints.
+	badApps := []*GameApplication{
+		{GameID: "g1", SpeciesName: "BadOne", HomeworldName: "World1", GovtName: "King1", GovtType: "Monarchy", ML: 0, GV: 5, LS: 5, BI: 5},
+		{GameID: "g1", SpeciesName: "BadTwo", HomeworldName: "World2", GovtName: "King2", GovtType: "Monarchy", ML: 16, GV: 1, LS: 1, BI: 1},
+		{GameID: "g1", SpeciesName: "BadThree", HomeworldName: "World3", GovtName: "King3", GovtType: "Monarchy", ML: 5, GV: 5, LS: 5, BI: 1},
+	}
+	for i, bad := range badApps {
+		if _, err := st.CreateApplication(ctx, bad); err == nil {
+			t.Errorf("badApps[%d]: expected CHECK constraint error, got nil", i)
+		}
+	}
+
+	// Insert two valid applications.
+	id1, err := st.CreateApplication(ctx, &GameApplication{
+		GameID: "g1", SpeciesName: "Alderaan", HomeworldName: "Optimus",
+		GovtName: "His Majesty", GovtType: "Monarchy", ML: 10, GV: 1, LS: 1, BI: 3,
+	})
+	if err != nil {
+		t.Fatalf("CreateApplication 1: %v", err)
+	}
+	id2, err := st.CreateApplication(ctx, &GameApplication{
+		GameID: "g1", SpeciesName: "Bantustan", HomeworldName: "The Nest",
+		GovtName: "Greater One", GovtType: "Matriarchy", ML: 4, GV: 4, LS: 4, BI: 3,
+	})
+	if err != nil {
+		t.Fatalf("CreateApplication 2: %v", err)
+	}
+	if id2 <= id1 {
+		t.Fatalf("expected id2 (%d) > id1 (%d)", id2, id1)
+	}
+
+	// NextApplication returns the lowest ID.
+	next, err := st.NextApplication(ctx, "g1")
+	if err != nil {
+		t.Fatalf("NextApplication: %v", err)
+	}
+	if next.ID != id1 || next.SpeciesName != "Alderaan" || next.ML != 10 || next.BI != 3 {
+		t.Fatalf("NextApplication got %+v, want id %d Alderaan", next, id1)
+	}
+
+	// Delete the highest ID and insert another; AUTOINCREMENT must not reuse id2.
+	if err := st.DeleteApplication(ctx, "g1", id2); err != nil {
+		t.Fatalf("DeleteApplication id2: %v", err)
+	}
+	if _, err := st.GetApplication(ctx, "g1", id2); !errors.Is(err, cerrs.ErrNotExist) {
+		t.Fatalf("GetApplication deleted: got %v, want ErrNotExist", err)
+	}
+	id3, err := st.CreateApplication(ctx, &GameApplication{
+		GameID: "g1", SpeciesName: "Charabon", HomeworldName: "Nexus Eleven",
+		GovtName: "High Council", GovtType: "Republic", ML: 1, GV: 12, LS: 1, BI: 1,
+	})
+	if err != nil {
+		t.Fatalf("CreateApplication 3: %v", err)
+	}
+	if id3 <= id2 {
+		t.Fatalf("AUTOINCREMENT reused or did not advance: id2=%d, id3=%d", id2, id3)
+	}
+
+	// Deleting the game cascades to game_applications.
+	conn, err := st.pool.Take(ctx)
+	if err != nil {
+		t.Fatalf("take conn: %v", err)
+	}
+	err = sqlitex.Execute(conn, "DELETE FROM games WHERE id = ?", &sqlitex.ExecOptions{Args: []any{"g1"}})
+	st.pool.Put(conn)
+	if err != nil {
+		t.Fatalf("delete game: %v", err)
+	}
+	if _, err := st.NextApplication(ctx, "g1"); !errors.Is(err, cerrs.ErrNotExist) {
+		t.Errorf("after cascade delete: got %v, want ErrNotExist", err)
+	}
+}

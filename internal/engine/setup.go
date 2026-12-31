@@ -12,7 +12,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mdhender/fhdb/internal/cerrs"
 	"github.com/mdhender/fhdb/internal/config"
+	"github.com/mdhender/fhdb/internal/data/store"
 	"github.com/mdhender/fhdb/internal/engine/rng"
 	"github.com/mdhender/fhdb/internal/model"
 )
@@ -567,6 +569,77 @@ func (e *Engine) DeleteHomeSystemTemplates(ctx context.Context, planetCounts []i
 		return nil, err
 	}
 	return deleted, nil
+}
+
+// AcceptSpecies creates a species from a pending row in game_applications and
+// deletes that application row after the species is persisted. If id is 0, the
+// application with the lowest ID for the game is selected.
+func (e *Engine) AcceptSpecies(ctx context.Context, id int64, radius int) (*model.Species, error) {
+	if id < 0 {
+		return nil, fmt.Errorf("invalid application id %d", id)
+	}
+	var (
+		app *store.GameApplication
+		err error
+	)
+	if id == 0 {
+		app, err = e.store.NextApplication(ctx, e.gameID)
+		if errors.Is(err, cerrs.ErrNotExist) {
+			return nil, errors.New("no pending applications")
+		}
+	} else {
+		app, err = e.store.GetApplication(ctx, e.gameID, id)
+		if errors.Is(err, cerrs.ErrNotExist) {
+			return nil, fmt.Errorf("application %d not found", id)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, tech := range []struct {
+		name string
+		val  int
+	}{{"ml", app.ML}, {"gv", app.GV}, {"ls", app.LS}, {"bi", app.BI}} {
+		if tech.val < 1 || tech.val > 15 {
+			return nil, fmt.Errorf("application %d: tech %s (%d) must be between 1 and 15", app.ID, tech.name, tech.val)
+		}
+	}
+	if sum := app.ML + app.GV + app.LS + app.BI; sum < 4 || sum > 15 {
+		return nil, fmt.Errorf("application %d: tech level sum (%d) must be between 4 and 15", app.ID, sum)
+	}
+
+	w, err := e.LoadWorld(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(w.Systems) == 0 {
+		return nil, errors.New("the game has no galaxy; create it first")
+	}
+	if radius < 1 || radius > w.Galaxy.Radius/2 {
+		return nil, fmt.Errorf("radius must be between 1 and %d for this galaxy", w.Galaxy.Radius/2)
+	}
+
+	cfg := &config.SpeciesConfig{
+		Name:      app.SpeciesName,
+		Homeworld: app.HomeworldName,
+		GovtName:  app.GovtName,
+		GovtType:  app.GovtType,
+		ML:        app.ML,
+		GV:        app.GV,
+		LS:        app.LS,
+		BI:        app.BI,
+	}
+	sp, err := createSpecies(e.newDice(), w, cfg, radius)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.IngestWorld(ctx, w); err != nil {
+		return nil, err
+	}
+	if err := e.store.DeleteApplication(ctx, e.gameID, app.ID); err != nil {
+		return nil, err
+	}
+	return sp, nil
 }
 
 // CreateSpecies adds the configured species to the game, each with a home

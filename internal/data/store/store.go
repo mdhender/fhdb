@@ -31,8 +31,33 @@ type Store interface {
 	// LoadReport reads a single species' stored report for a turn, returning
 	// cerrs.ErrNotExist if none exists.
 	LoadReport(ctx context.Context, gameID string, turn, spNo int) (string, error)
+	// CreateApplication inserts a player's application to join a game and
+	// returns its auto-incremented ID.
+	CreateApplication(ctx context.Context, app *GameApplication) (int64, error)
+	// GetApplication retrieves a single application by game and ID, returning
+	// cerrs.ErrNotExist if not found.
+	GetApplication(ctx context.Context, gameID string, id int64) (*GameApplication, error)
+	// NextApplication retrieves the pending application with the lowest ID for
+	// gameID, returning cerrs.ErrNotExist if none exist.
+	NextApplication(ctx context.Context, gameID string) (*GameApplication, error)
+	// DeleteApplication removes the application with the given game and ID.
+	DeleteApplication(ctx context.Context, gameID string, id int64) error
 	// Close releases any resources held by the store.
 	Close() error
+}
+
+// GameApplication represents a player's application to join a game.
+type GameApplication struct {
+	ID            int64
+	GameID        string
+	SpeciesName   string
+	HomeworldName string
+	GovtName      string
+	GovtType      string
+	ML            int
+	GV            int
+	LS            int
+	BI            int
 }
 
 // DefaultMasterSeed is the default master RNG seed for a new game when none is

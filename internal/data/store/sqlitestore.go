@@ -307,6 +307,22 @@ CREATE TABLE IF NOT EXISTS fh_template_planet (
   PRIMARY KEY (game_id, num_planets, orbit),
   FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
 );
+
+-- player applications to join a game
+CREATE TABLE IF NOT EXISTS game_applications (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  game_id        TEXT NOT NULL,
+  species_name   TEXT NOT NULL,
+  homeworld_name TEXT NOT NULL,
+  govt_name      TEXT NOT NULL,
+  govt_type      TEXT NOT NULL,
+  ml             INTEGER NOT NULL CHECK (ml BETWEEN 1 AND 15),
+  gv             INTEGER NOT NULL CHECK (gv BETWEEN 1 AND 15),
+  ls             INTEGER NOT NULL CHECK (ls BETWEEN 1 AND 15),
+  bi             INTEGER NOT NULL CHECK (bi BETWEEN 1 AND 15),
+  CHECK (ml + gv + ls + bi BETWEEN 4 AND 15),
+  FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
+);
 `,
 	},
 }
@@ -656,6 +672,135 @@ func (s *SQLiteStore) UpgradeSchema(ctx context.Context) error {
 	}
 	s.pool.Put(conn)
 	return nil
+}
+
+// CreateApplication inserts a player's application to join a game and returns
+// its auto-incremented ID.
+func (s *SQLiteStore) CreateApplication(ctx context.Context, app *GameApplication) (int64, error) {
+	conn, err := s.pool.Take(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer s.pool.Put(conn)
+
+	err = sqlitex.Execute(conn, `
+		INSERT INTO game_applications (game_id, species_name, homeworld_name, govt_name, govt_type, ml, gv, ls, bi)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, &sqlitex.ExecOptions{
+		Args: []any{
+			app.GameID,
+			app.SpeciesName,
+			app.HomeworldName,
+			app.GovtName,
+			app.GovtType,
+			app.ML,
+			app.GV,
+			app.LS,
+			app.BI,
+		},
+	})
+	if err != nil {
+		return 0, err
+	}
+	id := conn.LastInsertRowID()
+	app.ID = id
+	return id, nil
+}
+
+// GetApplication retrieves a single application by game and ID.
+func (s *SQLiteStore) GetApplication(ctx context.Context, gameID string, id int64) (*GameApplication, error) {
+	conn, err := s.pool.Take(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer s.pool.Put(conn)
+
+	var app *GameApplication
+	err = sqlitex.Execute(conn, `
+		SELECT id, game_id, species_name, homeworld_name, govt_name, govt_type, ml, gv, ls, bi
+		FROM game_applications
+		WHERE game_id = ? AND id = ?
+	`, &sqlitex.ExecOptions{
+		Args: []any{gameID, id},
+		ResultFunc: func(stmt *sqlite.Stmt) error {
+			app = &GameApplication{
+				ID:            stmt.ColumnInt64(0),
+				GameID:        stmt.ColumnText(1),
+				SpeciesName:   stmt.ColumnText(2),
+				HomeworldName: stmt.ColumnText(3),
+				GovtName:      stmt.ColumnText(4),
+				GovtType:      stmt.ColumnText(5),
+				ML:            stmt.ColumnInt(6),
+				GV:            stmt.ColumnInt(7),
+				LS:            stmt.ColumnInt(8),
+				BI:            stmt.ColumnInt(9),
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if app == nil {
+		return nil, cerrs.ErrNotExist
+	}
+	return app, nil
+}
+
+// NextApplication retrieves the pending application with the lowest ID for gameID.
+func (s *SQLiteStore) NextApplication(ctx context.Context, gameID string) (*GameApplication, error) {
+	conn, err := s.pool.Take(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer s.pool.Put(conn)
+
+	var app *GameApplication
+	err = sqlitex.Execute(conn, `
+		SELECT id, game_id, species_name, homeworld_name, govt_name, govt_type, ml, gv, ls, bi
+		FROM game_applications
+		WHERE game_id = ?
+		ORDER BY id ASC
+		LIMIT 1
+	`, &sqlitex.ExecOptions{
+		Args: []any{gameID},
+		ResultFunc: func(stmt *sqlite.Stmt) error {
+			app = &GameApplication{
+				ID:            stmt.ColumnInt64(0),
+				GameID:        stmt.ColumnText(1),
+				SpeciesName:   stmt.ColumnText(2),
+				HomeworldName: stmt.ColumnText(3),
+				GovtName:      stmt.ColumnText(4),
+				GovtType:      stmt.ColumnText(5),
+				ML:            stmt.ColumnInt(6),
+				GV:            stmt.ColumnInt(7),
+				LS:            stmt.ColumnInt(8),
+				BI:            stmt.ColumnInt(9),
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if app == nil {
+		return nil, cerrs.ErrNotExist
+	}
+	return app, nil
+}
+
+// DeleteApplication removes the application with the given game and ID.
+func (s *SQLiteStore) DeleteApplication(ctx context.Context, gameID string, id int64) error {
+	conn, err := s.pool.Take(ctx)
+	if err != nil {
+		return err
+	}
+	defer s.pool.Put(conn)
+
+	return sqlitex.Execute(conn, `
+		DELETE FROM game_applications
+		WHERE game_id = ? AND id = ?
+	`, &sqlitex.ExecOptions{Args: []any{gameID, id}})
 }
 
 // Close closes the database.

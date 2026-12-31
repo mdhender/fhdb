@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mdhender/fhdb/internal/config"
 	"github.com/mdhender/fhdb/internal/data/store"
 	"github.com/mdhender/fhdb/internal/engine"
 	"github.com/peterbourgon/ff/v4"
@@ -30,6 +31,40 @@ func runFH(t *testing.T, args ...string) {
 	}
 }
 
+// acceptSpeciesFromConfig inserts each species in cfgPath into
+// game_applications and accepts them one by one via `fh accept species`.
+func acceptSpeciesFromConfig(t *testing.T, game, cfgPath string, minDistance int) {
+	t.Helper()
+	cfgs, err := config.ReadSpecies(cfgPath)
+	if err != nil {
+		t.Fatalf("read species config: %v", err)
+	}
+	st, g, err := openGame(t.Context(), game)
+	if err != nil {
+		t.Fatalf("open game: %v", err)
+	}
+	for _, c := range cfgs {
+		if _, err := st.CreateApplication(t.Context(), &store.GameApplication{
+			GameID:        g.ID,
+			SpeciesName:   c.Name,
+			HomeworldName: c.Homeworld,
+			GovtName:      c.GovtName,
+			GovtType:      c.GovtType,
+			ML:            c.ML,
+			GV:            c.GV,
+			LS:            c.LS,
+			BI:            c.BI,
+		}); err != nil {
+			st.Close()
+			t.Fatalf("create application %q: %v", c.Name, err)
+		}
+	}
+	st.Close()
+	for range cfgs {
+		runFH(t, "accept", "species", "--path", game, "--min-distance", strconv.Itoa(minDistance))
+	}
+}
+
 // TestGameWithFhAlone plays the default-orders game the way a gamemaster
 // would: setup, then four turns of default orders, one `fh run` per phase,
 // closing the turn with `fh close turn` after setup and after every turn
@@ -41,7 +76,7 @@ func TestGameWithFhAlone(t *testing.T) {
 	runFH(t, "create", "game", "--path", game, "--id", "default")
 	runFH(t, "create", "galaxy", "--path", game, "--num-species", "9")
 	runFH(t, "create", "home-system-templates", "--path", game)
-	runFH(t, "create", "species", "--path", game, "--config", "../../testdata/behaviour/species.cfg", "--min-distance", "6")
+	acceptSpeciesFromConfig(t, game, "../../testdata/behaviour/species.cfg", 6)
 
 	// Closing turn 0 saves the setup reports, which hold the home system
 	// scans, and empties the logs they came from.
@@ -252,7 +287,7 @@ func TestCloseTurnLeavesGameWhenReportsFail(t *testing.T) {
 	runFH(t, "create", "game", "--path", game, "--id", "default")
 	runFH(t, "create", "galaxy", "--path", game, "--num-species", "9")
 	runFH(t, "create", "home-system-templates", "--path", game)
-	runFH(t, "create", "species", "--path", game, "--config", "../../testdata/behaviour/species.cfg", "--min-distance", "6")
+	acceptSpeciesFromConfig(t, game, "../../testdata/behaviour/species.cfg", 6)
 
 	st, g, err := openGame(t.Context(), game)
 	if err != nil {
@@ -306,5 +341,75 @@ func TestDeleteAndRegenerateTemplatesCLI(t *testing.T) {
 
 	if _, err := tryFH(t, "delete", "home-system-templates", "--path", game, "abc"); err == nil {
 		t.Fatal("expected error for non-integer planet count")
+	}
+}
+
+func TestAcceptSpeciesCLI(t *testing.T) {
+	game := filepath.Join(t.TempDir(), "game")
+	runFH(t, "create", "game", "--path", game, "--id", "default")
+	runFH(t, "create", "galaxy", "--path", game, "--num-species", "4")
+	runFH(t, "create", "home-system-templates", "--path", game)
+
+	// Error when no applications exist.
+	if _, err := tryFH(t, "accept", "species", "--path", game); err == nil {
+		t.Fatal("expected error with no applications")
+	}
+
+	st, g, err := openGame(t.Context(), game)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id1, err := st.CreateApplication(t.Context(), &store.GameApplication{
+		GameID: g.ID, SpeciesName: "Alderaan", HomeworldName: "Optimus",
+		GovtName: "His Majesty", GovtType: "Monarchy", ML: 10, GV: 1, LS: 1, BI: 3,
+	})
+	if err != nil {
+		st.Close()
+		t.Fatal(err)
+	}
+	id2, err := st.CreateApplication(t.Context(), &store.GameApplication{
+		GameID: g.ID, SpeciesName: "Bantustan", HomeworldName: "The Nest",
+		GovtName: "Greater One", GovtType: "Matriarchy", ML: 4, GV: 4, LS: 4, BI: 3,
+	})
+	if err != nil {
+		st.Close()
+		t.Fatal(err)
+	}
+	st.Close()
+
+	// Invalid explicit IDs.
+	for _, bad := range []string{"0", "-1", "999"} {
+		if _, err := tryFH(t, "accept", "species", "--path", game, "--application-id", bad); err == nil {
+			t.Errorf("expected error for --application-id %s", bad)
+		}
+	}
+
+	// Accept explicit id2 first.
+	out, err := tryFH(t, "accept", "species", "--path", game, "--min-distance", "4", "--application-id", strconv.FormatInt(id2, 10))
+	if err != nil {
+		t.Fatalf("accept id2: %v", err)
+	}
+	if !strings.Contains(out, "#1 Bantustan") {
+		t.Errorf("unexpected output: %q", out)
+	}
+
+	// Re-accepting deleted id2 fails.
+	if _, err := tryFH(t, "accept", "species", "--path", game, "--application-id", strconv.FormatInt(id2, 10)); err == nil {
+		t.Fatal("expected error re-accepting deleted application")
+	}
+
+	// Omitting --id accepts the remaining lowest ID (id1).
+	out, err = tryFH(t, "accept", "species", "--path", game, "--min-distance", "4")
+	if err != nil {
+		t.Fatalf("accept default: %v", err)
+	}
+	if !strings.Contains(out, "#2 Alderaan") {
+		t.Errorf("unexpected output: %q", out)
+	}
+	_ = id1
+
+	// No applications left.
+	if _, err := tryFH(t, "accept", "species", "--path", game); err == nil {
+		t.Fatal("expected error after all applications accepted")
 	}
 }

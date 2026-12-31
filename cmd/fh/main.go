@@ -65,6 +65,7 @@ func requireFlags(fs *ff.FlagSet, names ...string) error {
 // buildSubcommands assembles the full command tree under the root flag set.
 func buildSubcommands(rootFlags *ff.FlagSet) []*ff.Command {
 	return []*ff.Command{
+		newAcceptCmd(rootFlags),
 		newCloseCmd(rootFlags),
 		newCreateCmd(rootFlags),
 		newDeleteCmd(rootFlags),
@@ -78,6 +79,21 @@ func buildSubcommands(rootFlags *ff.FlagSet) []*ff.Command {
 		newTurnCmd(rootFlags),
 		newUpdateCmd(rootFlags),
 		newVersionCmd(rootFlags),
+	}
+}
+
+// newAcceptCmd builds the "accept" command and its subcommands.
+func newAcceptCmd(rootFlags *ff.FlagSet) *ff.Command {
+	acceptFlags := ff.NewFlagSet("accept").SetParent(rootFlags)
+
+	return &ff.Command{
+		Name:      "accept",
+		Usage:     "fh accept <subcommand>",
+		ShortHelp: "Accept pending game applications",
+		Flags:     acceptFlags,
+		Subcommands: []*ff.Command{
+			newAcceptSpeciesCmd(acceptFlags),
+		},
 	}
 }
 
@@ -97,7 +113,6 @@ func newCreateCmd(rootFlags *ff.FlagSet) *ff.Command {
 			newCreateLocationsCmd(createFlags),
 			newCreateOrdersCmd(createFlags),
 			newCreateReportsCmd(createFlags),
-			newCreateSpeciesCmd(createFlags),
 		},
 	}
 }

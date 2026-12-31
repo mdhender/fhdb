@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mdhender/fhdb/internal/config"
 	"github.com/mdhender/fhdb/internal/engine"
 	"github.com/mdhender/fhdb/internal/model"
 	"github.com/peterbourgon/ff/v4"
@@ -166,39 +165,33 @@ func newDeleteTemplatesCmd(parent *ff.FlagSet) *ff.Command {
 	}
 }
 
-// newCreateSpeciesCmd builds "create species".
-func newCreateSpeciesCmd(parent *ff.FlagSet) *ff.Command {
+// newAcceptSpeciesCmd builds "accept species".
+func newAcceptSpeciesCmd(parent *ff.FlagSet) *ff.Command {
 	fs := ff.NewFlagSet("species").SetParent(parent)
 	path := fs.StringLong("path", ".", "Path to the game directory")
-	cfg := fs.StringLong("config", "", "Species configuration file (.cfg text, or .json)")
-	radius := fs.IntLong("min-distance", 10, "Minimum distance in parsecs between home systems")
 	seed := fs.Uint64Long("seed", 0, "Seed for the random numbers (default: game master seed)")
+	radius := fs.IntLong("min-distance", 10, "Minimum distance in parsecs between home systems")
+	id := fs.Int64Long("application-id", 0, "Application ID to accept (default: lowest ID for the game)")
 	return &ff.Command{
 		Name:      "species",
-		Usage:     "fh create species --config FILE [--min-distance N] [--path GAMEDIR] [--seed N]",
-		ShortHelp: "Create species",
+		Usage:     "fh accept species [--path GAMEDIR] [--seed N] [--min-distance N] [--application-id ID]",
+		ShortHelp: "Accept a pending species application",
 		Flags:     fs,
 		Exec: func(ctx context.Context, args []string) error {
-			if err := requireFlags(fs, "config"); err != nil {
-				return err
-			}
-			cfgs, err := config.ReadSpecies(*cfg)
-			if err != nil {
-				return err
+			if f, ok := fs.GetFlag("application-id"); ok && f.IsSet() && *id <= 0 {
+				return fmt.Errorf("accept species: invalid application id %d", *id)
 			}
 			eng, closeStore, err := openEngine(ctx, *path, *seed)
 			if err != nil {
 				return err
 			}
 			defer closeStore()
-			created, err := eng.CreateSpecies(ctx, cfgs, *radius)
+			sp, err := eng.AcceptSpecies(ctx, *id, *radius)
 			if err != nil {
-				return fmt.Errorf("create species: %w", err)
+				return fmt.Errorf("accept species: %w", err)
 			}
-			for _, sp := range created {
-				fmt.Printf("fh: create species: #%d %s, home planet %s at %d %d %d #%d\n",
-					sp.ID, sp.Name, sp.Namplas[0].Name, sp.X, sp.Y, sp.Z, sp.PN)
-			}
+			fmt.Printf("fh: accept species: #%d %s, home planet %s at %d %d %d #%d\n",
+				sp.ID, sp.Name, sp.Namplas[0].Name, sp.X, sp.Y, sp.Z, sp.PN)
 			return nil
 		},
 	}

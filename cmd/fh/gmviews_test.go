@@ -41,7 +41,7 @@ func TestScanStopsOnInvalidArguments(t *testing.T) {
 	runFH(t, "create", "game", "--path", game, "--id", "default")
 	runFH(t, "create", "galaxy", "--path", game, "--num-species", "9")
 	runFH(t, "create", "home-system-templates", "--path", game)
-	runFH(t, "create", "species", "--path", game, "--config", "../../testdata/behaviour/species.cfg", "--min-distance", "6")
+	acceptSpeciesFromConfig(t, game, "../../testdata/behaviour/species.cfg", 6)
 	// The galaxy has a radius of 17 parsecs.
 	near := func(x, y, z, r string) []string {
 		return []string{"scan-near", "--path", game, "--x", x, "--y", y, "--z", z, "--range", r}
