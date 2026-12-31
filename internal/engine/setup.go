@@ -495,22 +495,34 @@ func approximateLSN(p, home *model.Planet) int {
 	return ls
 }
 
-// CreateHomeSystemTemplates creates the home system templates, one for each
-// number of planets from 3 to 9, and saves them with the game. Each is a
-// system with an Earth-like planet that passes the test of a good home
-// system.
+// CreateHomeSystemTemplates ensures the game has a home system template for
+// each number of planets from 3 to 9, generating and saving only those missing
+// from the fh_template_planet table. Existing templates are left untouched so
+// a gamemaster can delete specific templates and regenerate only them. It
+// returns the planet counts that were created.
 // fhc: createHomeSystemTemplates.
-func (e *Engine) CreateHomeSystemTemplates(ctx context.Context) error {
+func (e *Engine) CreateHomeSystemTemplates(ctx context.Context) ([]int, error) {
 	w, err := e.LoadWorld(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(w.Systems) == 0 {
-		return errors.New("the game has no galaxy; create it first")
+		return nil, errors.New("the game has no galaxy; create it first")
+	}
+	if w.HomeSystemTemplates == nil {
+		w.HomeSystemTemplates = map[int][]*model.Planet{}
+	}
+	var missing []int
+	for n := minTemplatePlanets; n <= maxTemplatePlanets; n++ {
+		if len(w.HomeSystemTemplates[n]) != n {
+			missing = append(missing, n)
+		}
+	}
+	if len(missing) == 0 {
+		return nil, nil
 	}
 	d := e.newDice()
-	w.HomeSystemTemplates = map[int][]*model.Planet{}
-	for n := minTemplatePlanets; n <= maxTemplatePlanets; n++ {
+	for _, n := range missing {
 		for {
 			planets, ok := generatePlanets(d, n, true, true)
 			if ok {
@@ -522,7 +534,10 @@ func (e *Engine) CreateHomeSystemTemplates(ctx context.Context) error {
 			}
 		}
 	}
-	return e.IngestWorld(ctx, w)
+	if err := e.IngestWorld(ctx, w); err != nil {
+		return nil, err
+	}
+	return missing, nil
 }
 
 // CreateSpecies adds the configured species to the game, each with a home

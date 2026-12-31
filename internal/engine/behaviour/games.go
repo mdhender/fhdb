@@ -145,7 +145,7 @@ func SetUp(ctx context.Context, eng *engine.Engine, g Game, root string) error {
 	if _, err := eng.CreateGalaxy(ctx, engine.GalaxyOptions{Species: GalaxySpecies}); err != nil {
 		return err
 	}
-	if err := eng.CreateHomeSystemTemplates(ctx); err != nil {
+	if _, err := eng.CreateHomeSystemTemplates(ctx); err != nil {
 		return err
 	}
 	cfgs, err := Species(root)

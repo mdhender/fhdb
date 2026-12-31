@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/mdhender/fhdb/internal/config"
 	"github.com/mdhender/fhdb/internal/engine"
@@ -99,10 +101,22 @@ func newCreateTemplatesCmd(parent *ff.FlagSet) *ff.Command {
 				return err
 			}
 			defer closeStore()
-			if err := eng.CreateHomeSystemTemplates(ctx); err != nil {
+			created, err := eng.CreateHomeSystemTemplates(ctx)
+			if err != nil {
 				return fmt.Errorf("create home-system-templates: %w", err)
 			}
-			fmt.Println("fh: create home-system-templates: created templates for 3 to 9 planets")
+			switch len(created) {
+			case 0:
+				fmt.Println("fh: create home-system-templates: all templates already exist")
+			case 1:
+				fmt.Printf("fh: create home-system-templates: created template for %d planets\n", created[0])
+			default:
+				parts := make([]string, len(created))
+				for i, n := range created {
+					parts[i] = strconv.Itoa(n)
+				}
+				fmt.Printf("fh: create home-system-templates: created templates for %s planets\n", strings.Join(parts, ", "))
+			}
 			return nil
 		},
 	}
