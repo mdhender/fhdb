@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/mdhender/fhdb/internal/config"
@@ -538,6 +539,34 @@ func (e *Engine) CreateHomeSystemTemplates(ctx context.Context) ([]int, error) {
 		return nil, err
 	}
 	return missing, nil
+}
+
+// DeleteHomeSystemTemplates removes the home system templates for the given
+// planet counts from the game. Requesting a planet count that has no stored
+// template is a no-op. It returns the sorted planet counts that were deleted.
+func (e *Engine) DeleteHomeSystemTemplates(ctx context.Context, planetCounts []int) ([]int, error) {
+	if len(planetCounts) == 0 {
+		return nil, nil
+	}
+	w, err := e.LoadWorld(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var deleted []int
+	for _, n := range planetCounts {
+		if _, ok := w.HomeSystemTemplates[n]; ok {
+			delete(w.HomeSystemTemplates, n)
+			deleted = append(deleted, n)
+		}
+	}
+	if len(deleted) == 0 {
+		return nil, nil
+	}
+	slices.Sort(deleted)
+	if err := e.IngestWorld(ctx, w); err != nil {
+		return nil, err
+	}
+	return deleted, nil
 }
 
 // CreateSpecies adds the configured species to the game, each with a home

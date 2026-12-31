@@ -101,3 +101,70 @@ func TestCreateHomeSystemTemplatesOnlyGeneratesMissing(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteHomeSystemTemplates(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+
+	st, err := store.Create(ctx, dir, store.CreateOptions{ID: "test"})
+	if err != nil {
+		t.Fatalf("create store: %v", err)
+	}
+	defer st.Close()
+
+	eng := engine.New(st, "test").WithSeed(100)
+	if _, err := eng.CreateGalaxy(ctx, engine.GalaxyOptions{Species: 4}); err != nil {
+		t.Fatalf("create galaxy: %v", err)
+	}
+	if _, err := eng.CreateHomeSystemTemplates(ctx); err != nil {
+		t.Fatalf("CreateHomeSystemTemplates: %v", err)
+	}
+
+	before, err := eng.LoadWorld(ctx)
+	if err != nil {
+		t.Fatalf("load world: %v", err)
+	}
+
+	// Deleting existing counts plus nonexistent/duplicate counts succeeds with no error.
+	deleted, err := eng.DeleteHomeSystemTemplates(ctx, []int{7, 99, 4, 4, 2})
+	if err != nil {
+		t.Fatalf("DeleteHomeSystemTemplates: %v", err)
+	}
+	wantDeleted := []int{4, 7}
+	if !reflect.DeepEqual(deleted, wantDeleted) {
+		t.Fatalf("deleted = %v, want %v", deleted, wantDeleted)
+	}
+
+	afterDel, err := eng.LoadWorld(ctx)
+	if err != nil {
+		t.Fatalf("load world after delete: %v", err)
+	}
+	for _, n := range wantDeleted {
+		if _, ok := afterDel.HomeSystemTemplates[n]; ok {
+			t.Errorf("template %d still present after delete", n)
+		}
+	}
+	for _, n := range []int{3, 5, 6, 8, 9} {
+		if !reflect.DeepEqual(afterDel.HomeSystemTemplates[n], before.HomeSystemTemplates[n]) {
+			t.Errorf("template %d changed unexpectedly", n)
+		}
+	}
+
+	// Deleting already-missing counts is a no-op with no error.
+	deleted, err = eng.DeleteHomeSystemTemplates(ctx, []int{4, 7, 10})
+	if err != nil {
+		t.Fatalf("second DeleteHomeSystemTemplates: %v", err)
+	}
+	if len(deleted) != 0 {
+		t.Fatalf("second deleted = %v, want none", deleted)
+	}
+
+	// Regenerating with a different seed recreates only 4 and 7.
+	created, err := engine.New(st, "test").WithSeed(999).CreateHomeSystemTemplates(ctx)
+	if err != nil {
+		t.Fatalf("regen CreateHomeSystemTemplates: %v", err)
+	}
+	if !reflect.DeepEqual(created, wantDeleted) {
+		t.Fatalf("regen created = %v, want %v", created, wantDeleted)
+	}
+}

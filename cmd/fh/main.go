@@ -67,6 +67,7 @@ func buildSubcommands(rootFlags *ff.FlagSet) []*ff.Command {
 	return []*ff.Command{
 		newCloseCmd(rootFlags),
 		newCreateCmd(rootFlags),
+		newDeleteCmd(rootFlags),
 		newListCmd(rootFlags),
 		newReplayCmd(rootFlags),
 		newRunCmd(rootFlags),
@@ -97,6 +98,21 @@ func newCreateCmd(rootFlags *ff.FlagSet) *ff.Command {
 			newCreateOrdersCmd(createFlags),
 			newCreateReportsCmd(createFlags),
 			newCreateSpeciesCmd(createFlags),
+		},
+	}
+}
+
+// newDeleteCmd builds the "delete" command and its subcommands.
+func newDeleteCmd(rootFlags *ff.FlagSet) *ff.Command {
+	deleteFlags := ff.NewFlagSet("delete").SetParent(rootFlags)
+
+	return &ff.Command{
+		Name:      "delete",
+		Usage:     "fh delete <subcommand>",
+		ShortHelp: "Delete game elements",
+		Flags:     deleteFlags,
+		Subcommands: []*ff.Command{
+			newDeleteTemplatesCmd(deleteFlags),
 		},
 	}
 }

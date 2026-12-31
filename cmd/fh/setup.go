@@ -122,6 +122,50 @@ func newCreateTemplatesCmd(parent *ff.FlagSet) *ff.Command {
 	}
 }
 
+// newDeleteTemplatesCmd builds "delete home-system-templates".
+func newDeleteTemplatesCmd(parent *ff.FlagSet) *ff.Command {
+	fs := ff.NewFlagSet("home-system-templates").SetParent(parent)
+	path := fs.StringLong("path", ".", "Path to the game directory")
+	return &ff.Command{
+		Name:      "home-system-templates",
+		Usage:     "fh delete home-system-templates [--path GAMEDIR] [N...]",
+		ShortHelp: "Delete home system templates",
+		Flags:     fs,
+		Exec: func(ctx context.Context, args []string) error {
+			counts := make([]int, 0, len(args))
+			for _, arg := range args {
+				n, err := strconv.Atoi(arg)
+				if err != nil {
+					return fmt.Errorf("delete home-system-templates: invalid planet count %q: %w", arg, err)
+				}
+				counts = append(counts, n)
+			}
+			eng, closeStore, err := openEngine(ctx, *path, 0)
+			if err != nil {
+				return err
+			}
+			defer closeStore()
+			deleted, err := eng.DeleteHomeSystemTemplates(ctx, counts)
+			if err != nil {
+				return fmt.Errorf("delete home-system-templates: %w", err)
+			}
+			switch len(deleted) {
+			case 0:
+				fmt.Println("fh: delete home-system-templates: no templates deleted")
+			case 1:
+				fmt.Printf("fh: delete home-system-templates: deleted template for %d planets\n", deleted[0])
+			default:
+				parts := make([]string, len(deleted))
+				for i, n := range deleted {
+					parts[i] = strconv.Itoa(n)
+				}
+				fmt.Printf("fh: delete home-system-templates: deleted templates for %s planets\n", strings.Join(parts, ", "))
+			}
+			return nil
+		},
+	}
+}
+
 // newCreateSpeciesCmd builds "create species".
 func newCreateSpeciesCmd(parent *ff.FlagSet) *ff.Command {
 	fs := ff.NewFlagSet("species").SetParent(parent)

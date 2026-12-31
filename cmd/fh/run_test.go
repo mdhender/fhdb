@@ -273,3 +273,38 @@ func TestCloseTurnLeavesGameWhenReportsFail(t *testing.T) {
 		t.Error("the failed fh close turn emptied the log")
 	}
 }
+
+func TestDeleteAndRegenerateTemplatesCLI(t *testing.T) {
+	game := filepath.Join(t.TempDir(), "game")
+	runFH(t, "create", "game", "--path", game, "--id", "default")
+	runFH(t, "create", "galaxy", "--path", game, "--num-species", "4")
+	runFH(t, "create", "home-system-templates", "--path", game)
+
+	out, err := tryFH(t, "delete", "home-system-templates", "--path", game, "4", "7", "99")
+	if err != nil {
+		t.Fatalf("delete home-system-templates: %v", err)
+	}
+	if !strings.Contains(out, "deleted templates for 4, 7 planets") {
+		t.Errorf("unexpected delete output: %q", out)
+	}
+
+	out, err = tryFH(t, "delete", "home-system-templates", "--path", game, "4", "2")
+	if err != nil {
+		t.Fatalf("delete missing templates: %v", err)
+	}
+	if !strings.Contains(out, "no templates deleted") {
+		t.Errorf("unexpected noop delete output: %q", out)
+	}
+
+	out, err = tryFH(t, "create", "home-system-templates", "--path", game, "--seed", "12345")
+	if err != nil {
+		t.Fatalf("regen home-system-templates: %v", err)
+	}
+	if !strings.Contains(out, "created templates for 4, 7 planets") {
+		t.Errorf("unexpected regen output: %q", out)
+	}
+
+	if _, err := tryFH(t, "delete", "home-system-templates", "--path", game, "abc"); err == nil {
+		t.Fatal("expected error for non-integer planet count")
+	}
+}
