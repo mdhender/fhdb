@@ -74,6 +74,45 @@ func (e *Engine) RenderReport(ctx context.Context, speciesNumber int, opts Repor
 	return RenderReport(w, sp, opts), nil
 }
 
+// SaveReports renders the turn report of every species in this engine's game
+// (or only of speciesNumber when it is not 0) and persists them to the store
+// atomically. It returns the turn number and the saved species numbers.
+func (e *Engine) SaveReports(ctx context.Context, speciesNumber int, opts ReportOptions) (int, []int, error) {
+	w, err := e.LoadWorld(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
+	if speciesNumber != 0 && w.SpeciesByNumber(speciesNumber) == nil {
+		return 0, nil, &SpeciesNotFoundError{Number: speciesNumber}
+	}
+	reports := make(map[int]string, len(w.Species))
+	var saved []int
+	for _, sp := range w.Species {
+		if speciesNumber != 0 && sp.ID != speciesNumber {
+			continue
+		}
+		reports[sp.ID] = string(RenderReport(w, sp, opts))
+		saved = append(saved, sp.ID)
+	}
+	if err := e.store.SaveReports(ctx, e.gameID, w.Galaxy.TurnNumber, reports); err != nil {
+		return 0, nil, err
+	}
+	return w.Galaxy.TurnNumber, saved, nil
+}
+
+// LoadReport reads a stored turn report for speciesNumber from the store. When
+// turn is negative, the game's current turn number is used.
+func (e *Engine) LoadReport(ctx context.Context, turn, speciesNumber int) (string, error) {
+	if turn < 0 {
+		w, err := e.LoadWorld(ctx)
+		if err != nil {
+			return "", err
+		}
+		turn = w.Galaxy.TurnNumber
+	}
+	return e.store.LoadReport(ctx, e.gameID, turn, speciesNumber)
+}
+
 // SpeciesNotFoundError reports a request for a species not present in the game.
 type SpeciesNotFoundError struct{ Number int }
 

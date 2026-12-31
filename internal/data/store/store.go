@@ -20,6 +20,12 @@ type Store interface {
 	IngestWorld(ctx context.Context, gameID string, w *model.World) error
 	// LoadWorld reads the complete game World back into memory.
 	LoadWorld(ctx context.Context, gameID string) (*model.World, error)
+	// SaveReports persists rendered turn reports, keyed by 1-based species number,
+	// atomically in a single transaction.
+	SaveReports(ctx context.Context, gameID string, turn int, reports map[int]string) error
+	// LoadReport reads a single species' stored report for a turn, returning
+	// cerrs.ErrNotExist if none exists.
+	LoadReport(ctx context.Context, gameID string, turn, spNo int) (string, error)
 	// Close releases any resources held by the store.
 	Close() error
 }

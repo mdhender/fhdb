@@ -2,11 +2,13 @@ package store
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 
+	"github.com/mdhender/fhdb/internal/cerrs"
 	"zombiezen.com/go/sqlite/sqlitex"
 )
 
@@ -161,5 +163,68 @@ func TestNewSQLiteStoreWithForce(t *testing.T) {
 
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
 		t.Error("database file should exist after force create")
+	}
+}
+
+func TestSaveLoadReport(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+
+	st, err := NewSQLiteStore(dbPath, false)
+	if err != nil {
+		t.Fatalf("create store: %v", err)
+	}
+	defer st.Close()
+
+	if err := st.CreateGame(ctx, "g1", "Test Game"); err != nil {
+		t.Fatalf("create game: %v", err)
+	}
+
+	// Missing report returns ErrNotExist.
+	if _, err := st.LoadReport(ctx, "g1", 0, 1); !errors.Is(err, cerrs.ErrNotExist) {
+		t.Fatalf("LoadReport missing: got %v, want ErrNotExist", err)
+	}
+
+	// Save turn 0 reports for two species.
+	want := map[int]string{
+		1: "\t\t\tSTART OF SETUP\nScan of home star system\n",
+		2: "\t\t\tSTART OF SETUP\nSpecies 2 report\n",
+	}
+	if err := st.SaveReports(ctx, "g1", 0, want); err != nil {
+		t.Fatalf("SaveReports: %v", err)
+	}
+	for sp, body := range want {
+		got, err := st.LoadReport(ctx, "g1", 0, sp)
+		if err != nil {
+			t.Fatalf("LoadReport sp%02d: %v", sp, err)
+		}
+		if got != body {
+			t.Errorf("sp%02d: got %q, want %q", sp, got, body)
+		}
+	}
+
+	// Overwrite species 1 turn 0 report without touching species 2.
+	if err := st.SaveReports(ctx, "g1", 0, map[int]string{1: "updated\n"}); err != nil {
+		t.Fatalf("SaveReports overwrite: %v", err)
+	}
+	if got, err := st.LoadReport(ctx, "g1", 0, 1); err != nil || got != "updated\n" {
+		t.Errorf("after overwrite sp01: got (%q, %v), want (%q, nil)", got, err, "updated\n")
+	}
+	if got, err := st.LoadReport(ctx, "g1", 0, 2); err != nil || got != want[2] {
+		t.Errorf("after overwrite sp02: got (%q, %v), want (%q, nil)", got, err, want[2])
+	}
+
+	// Deleting the game cascades to reports.
+	conn, err := st.pool.Take(ctx)
+	if err != nil {
+		t.Fatalf("take conn: %v", err)
+	}
+	err = sqlitex.Execute(conn, "DELETE FROM game WHERE id = ?", &sqlitex.ExecOptions{Args: []any{"g1"}})
+	st.pool.Put(conn)
+	if err != nil {
+		t.Fatalf("delete game: %v", err)
+	}
+	if _, err := st.LoadReport(ctx, "g1", 0, 1); !errors.Is(err, cerrs.ErrNotExist) {
+		t.Errorf("after cascade delete: got %v, want ErrNotExist", err)
 	}
 }

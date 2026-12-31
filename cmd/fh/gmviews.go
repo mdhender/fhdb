@@ -183,7 +183,7 @@ func newScanNearCmd(rootFlags *ff.FlagSet) *ff.Command {
 	}
 }
 
-// newShowCmd builds "show", which prints game values, and "show galaxy".
+// newShowCmd builds "show", which prints game values, "show galaxy", and "show report".
 func newShowCmd(rootFlags *ff.FlagSet) *ff.Command {
 	showFlags := ff.NewFlagSet("show").SetParent(rootFlags)
 	showPath := showFlags.StringLong("path", ".", "Path to the game directory")
@@ -210,13 +210,39 @@ func newShowCmd(rootFlags *ff.FlagSet) *ff.Command {
 		},
 	}
 
+	reportFlags := ff.NewFlagSet("report").SetParent(showFlags)
+	species := reportFlags.IntLong("species", 0, "Species number")
+	turn := reportFlags.IntLong("turn", -1, "Turn number (default: current turn)")
+	reportCmd := &ff.Command{
+		Name:      "report",
+		Usage:     "fh show report --species N [--turn N] [--path GAMEDIR]",
+		ShortHelp: "Print a species' stored turn report to standard output",
+		Flags:     reportFlags,
+		Exec: func(ctx context.Context, args []string) error {
+			if err := requireFlags(reportFlags, "species"); err != nil {
+				return err
+			}
+			eng, closeStore, err := openEngine(ctx, *showPath, engine.DefaultSeed)
+			if err != nil {
+				return err
+			}
+			defer closeStore()
+			body, err := eng.LoadReport(ctx, *turn, *species)
+			if err != nil {
+				return err
+			}
+			_, err = os.Stdout.WriteString(body)
+			return err
+		},
+	}
+
 	return &ff.Command{
 		Name:        "show",
-		Usage:       "fh show [--path GAMEDIR] VALUE... | fh show galaxy [--ascii]",
-		ShortHelp:   "Show game values or a map of the galaxy",
+		Usage:       "fh show [--path GAMEDIR] VALUE... | fh show galaxy [--ascii] | fh show report --species N [--turn N]",
+		ShortHelp:   "Show game values, a map of the galaxy, or a stored turn report",
 		LongHelp:    "Values: " + strings.Join(engine.ShowValueNames, ", ") + ". A name may use - for _.",
 		Flags:       showFlags,
-		Subcommands: []*ff.Command{galaxyCmd},
+		Subcommands: []*ff.Command{galaxyCmd, reportCmd},
 		Exec: func(ctx context.Context, args []string) error {
 			if len(args) == 0 {
 				return ff.ErrHelp

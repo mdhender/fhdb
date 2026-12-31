@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
+	"github.com/mdhender/fhdb/internal/cerrs"
 	"github.com/mdhender/fhdb/internal/model"
 	"zombiezen.com/go/sqlite"
 	"zombiezen.com/go/sqlite/sqlitex"
@@ -469,4 +471,56 @@ func readU32(s string, dst []uint32) {
 			dst[i] = 0
 		}
 	}
+}
+
+// SaveReports persists rendered turn reports, keyed by 1-based species number,
+// atomically in a single transaction.
+func (s *SQLiteStore) SaveReports(ctx context.Context, gameID string, turn int, reports map[int]string) (err error) {
+	conn, err := s.pool.Take(ctx)
+	if err != nil {
+		return err
+	}
+	defer s.pool.Put(conn)
+	defer sqlitex.Transaction(conn)(&err)
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	for spNo, body := range reports {
+		if err := sqlitex.Execute(conn, `
+			INSERT OR REPLACE INTO report (game_id, turn_number, sp_no, body, created_at)
+			VALUES (?, ?, ?, ?, ?)
+		`, &sqlitex.ExecOptions{Args: []any{gameID, turn, spNo, body, now}}); err != nil {
+			return fmt.Errorf("insert report sp%02d turn %d: %w", spNo, turn, err)
+		}
+	}
+	return nil
+}
+
+// LoadReport reads a single species' stored report for a turn, returning
+// cerrs.ErrNotExist if none exists.
+func (s *SQLiteStore) LoadReport(ctx context.Context, gameID string, turn, spNo int) (string, error) {
+	conn, err := s.pool.Take(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer s.pool.Put(conn)
+
+	var body string
+	found := false
+	err = sqlitex.Execute(conn, `
+		SELECT body FROM report WHERE game_id = ? AND turn_number = ? AND sp_no = ?
+	`, &sqlitex.ExecOptions{
+		Args: []any{gameID, turn, spNo},
+		ResultFunc: func(stmt *sqlite.Stmt) error {
+			found = true
+			body = stmt.ColumnText(0)
+			return nil
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", cerrs.ErrNotExist
+	}
+	return body, nil
 }

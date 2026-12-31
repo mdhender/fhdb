@@ -2,12 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/mdhender/fhdb/internal/data/store"
+	"github.com/mdhender/fhdb/internal/engine"
 	"github.com/peterbourgon/ff/v4"
 )
 
@@ -38,16 +43,16 @@ func TestGameWithFhAlone(t *testing.T) {
 	runFH(t, "create", "home-system-templates", "--path", game)
 	runFH(t, "create", "species", "--path", game, "--config", "../../testdata/behaviour/species.cfg", "--min-distance", "6")
 
-	// Closing turn 0 writes the setup reports, which hold the home system
+	// Closing turn 0 saves the setup reports, which hold the home system
 	// scans, and empties the logs they came from.
-	reports := t.TempDir()
-	runFH(t, "close", "turn", "--path", game, "--out", reports)
+	runFH(t, "close", "turn", "--path", game)
 	for sp := 1; sp <= 4; sp++ {
 		name := fmt.Sprintf("sp%02d.rpt.t0", sp)
-		setup, err := os.ReadFile(filepath.Join(reports, name))
+		out, err := tryFH(t, "show", "report", "--path", game, "--species", strconv.Itoa(sp))
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("show report %s: %v", name, err)
 		}
+		setup := []byte(out)
 		if !bytes.Contains(setup, []byte(homeScan)) {
 			t.Errorf("%s: no home system scan", name)
 		}
@@ -86,14 +91,16 @@ func TestGameWithFhAlone(t *testing.T) {
 		for _, phase := range phases {
 			runFH(t, append(append([]string{"run"}, phase...), "--path", game)...)
 		}
-		out := t.TempDir()
-		runFH(t, "create", "reports", "--path", game, "--out", out)
+		runFH(t, "create", "reports", "--path", game)
+		created := map[int][]byte{}
 		for sp := 1; sp <= 4; sp++ {
 			name := fmt.Sprintf("sp%02d.rpt.t%d", sp, turn)
-			got, err := os.ReadFile(filepath.Join(out, name))
+			out, err := tryFH(t, "show", "report", "--path", game, "--species", strconv.Itoa(sp))
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("show report %s: %v", name, err)
 			}
+			got := []byte(out)
+			created[sp] = got
 			want, err := os.ReadFile(filepath.Join(replayed, name))
 			if err != nil {
 				t.Fatal(err)
@@ -118,32 +125,41 @@ func TestGameWithFhAlone(t *testing.T) {
 				}
 			}
 		}
-		// Closing the turn writes the same reports and leaves nothing of the
-		// turn in the logs: a report made afterwards has no event log.
-		runFH(t, "close", "turn", "--path", game, "--out", reports)
-		closed := t.TempDir()
-		runFH(t, "create", "reports", "--path", game, "--out", closed)
+		// Closing the turn saves the same reports and leaves nothing of the
+		// turn in the logs: a report rendered afterwards has no event log.
+		runFH(t, "close", "turn", "--path", game)
 		for sp := 1; sp <= 4; sp++ {
 			name := fmt.Sprintf("sp%02d.rpt.t%d", sp, turn)
-			got, err := os.ReadFile(filepath.Join(reports, name))
+			out, err := tryFH(t, "show", "report", "--path", game, "--species", strconv.Itoa(sp))
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("show report after close %s: %v", name, err)
 			}
-			want, err := os.ReadFile(filepath.Join(out, name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(got, want) {
+			got := []byte(out)
+			if !bytes.Equal(got, created[sp]) {
 				t.Errorf("%s: fh close turn's report differs from fh create reports'", name)
 			}
-			after, err := os.ReadFile(filepath.Join(closed, name))
+		}
+		// Re-creating reports after closing the turn produces reports with no events.
+		runFH(t, "create", "reports", "--path", game)
+		for sp := 1; sp <= 4; sp++ {
+			name := fmt.Sprintf("sp%02d.rpt.t%d", sp, turn)
+			out, err := tryFH(t, "show", "report", "--path", game, "--species", strconv.Itoa(sp))
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("show report after re-create %s: %v", name, err)
 			}
-			if bytes.Contains(after, []byte("orders:")) || len(after) >= len(got) {
+			after := []byte(out)
+			if bytes.Contains(after, []byte("orders:")) || len(after) >= len(created[sp]) {
 				t.Errorf("%s: the report made after fh close turn still has events", name)
 			}
 		}
+	}
+	// Earlier turns' reports remain readable by --turn.
+	out, err := tryFH(t, "show", "report", "--path", game, "--species", "1", "--turn", "0")
+	if err != nil {
+		t.Fatalf("show report turn 0: %v", err)
+	}
+	if !strings.Contains(out, homeScan) {
+		t.Error("turn 0 report lost after later turns")
 	}
 }
 
@@ -217,8 +233,16 @@ func TestFlagNamesHaveOneMeaning(t *testing.T) {
 	walk(root, "")
 }
 
+type failSaveReportsStore struct {
+	store.Store
+}
+
+func (f failSaveReportsStore) SaveReports(_ context.Context, _ string, _ int, _ map[int]string) error {
+	return errors.New("injected SaveReports failure")
+}
+
 // TestCloseTurnLeavesGameWhenReportsFail checks that `fh close turn` empties
-// nothing when it cannot write the reports (#78): the logs are still there
+// nothing when it cannot save the reports (#78): the logs are still there
 // for a second try.
 func TestCloseTurnLeavesGameWhenReportsFail(t *testing.T) {
 	game := filepath.Join(t.TempDir(), "game")
@@ -227,24 +251,22 @@ func TestCloseTurnLeavesGameWhenReportsFail(t *testing.T) {
 	runFH(t, "create", "home-system-templates", "--path", game)
 	runFH(t, "create", "species", "--path", game, "--config", "../../testdata/behaviour/species.cfg", "--min-distance", "6")
 
-	// A file where the output directory should be.
-	blocked := filepath.Join(t.TempDir(), "reports")
-	if err := os.WriteFile(blocked, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rootFlags := ff.NewFlagSet("fh")
-	root := &ff.Command{Name: "fh", Flags: rootFlags, Subcommands: buildSubcommands(rootFlags)}
-	if err := root.ParseAndRun(t.Context(), []string{"close", "turn", "--path", game, "--out", blocked}); err == nil {
-		t.Fatal("fh close turn wrote reports into a file")
-	}
-
-	out := t.TempDir()
-	runFH(t, "close", "turn", "--path", game, "--out", out)
-	report, err := os.ReadFile(filepath.Join(out, "sp01.rpt.t0"))
+	st, gameID, err := openGame(t.Context(), game)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(report, []byte(homeScan)) {
+	err = closeTurn(t.Context(), engine.New(failSaveReportsStore{st}, gameID))
+	st.Close()
+	if err == nil {
+		t.Fatal("closeTurn succeeded despite SaveReports failure")
+	}
+
+	runFH(t, "close", "turn", "--path", game)
+	report, err := tryFH(t, "show", "report", "--path", game, "--species", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(report, homeScan) {
 		t.Error("the failed fh close turn emptied the log")
 	}
 }

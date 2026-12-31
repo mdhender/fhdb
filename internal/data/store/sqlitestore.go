@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"strconv"
 
@@ -312,6 +311,19 @@ CREATE TABLE IF NOT EXISTS fh_template_planet (
   FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
 );
 `,
+		`
+-- replace legacy report table with per-species turn reports
+DROP TABLE IF EXISTS report;
+CREATE TABLE report (
+  game_id     TEXT NOT NULL,
+  turn_number INTEGER NOT NULL,
+  sp_no       INTEGER NOT NULL,
+  body        TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (game_id, turn_number, sp_no),
+  FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
+);
+`,
 	},
 }
 
@@ -586,79 +598,6 @@ func (s *SQLiteStore) GetOrders(ctx context.Context, gameID string, turnNum int,
 		return nil, err
 	}
 	return orders, nil
-}
-
-// SaveReport saves a report.
-func (s *SQLiteStore) SaveReport(ctx context.Context, gameID string, turnNum int, actor string, mime string, body io.Reader) error {
-	data, err := io.ReadAll(body)
-	if err != nil {
-		return err
-	}
-
-	conn, err := s.pool.Take(ctx)
-	if err != nil {
-		return err
-	}
-	defer s.pool.Put(conn)
-
-	return sqlitex.Execute(conn, `
-		INSERT OR REPLACE INTO report (game_id, turn_num, actor, mime, body) VALUES (?, ?, ?, ?, ?)
-	`, &sqlitex.ExecOptions{Args: []any{gameID, turnNum, actor, mime, data}})
-}
-
-// GetReport retrieves a report.
-func (s *SQLiteStore) GetReport(ctx context.Context, gameID string, turnNum int, actor string, mime string) (io.ReadCloser, error) {
-	conn, err := s.pool.Take(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer s.pool.Put(conn)
-
-	var data []byte
-	found := false
-	err = sqlitex.Execute(conn, `
-		SELECT body FROM report WHERE game_id = ? AND turn_num = ? AND actor = ? AND mime = ?
-	`, &sqlitex.ExecOptions{
-		Args: []any{gameID, turnNum, actor, mime},
-		ResultFunc: func(stmt *sqlite.Stmt) error {
-			found = true
-			data = make([]byte, stmt.ColumnLen(0))
-			stmt.ColumnBytes(0, data)
-			return nil
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return nil, cerrs.ErrNotImplemented
-	}
-
-	return io.NopCloser(NewByteReader(data)), nil
-}
-
-// ByteReader implements io.Reader for byte slice.
-type ByteReader struct {
-	data []byte
-	pos  int
-}
-
-func NewByteReader(data []byte) *ByteReader {
-	return &ByteReader{data: data}
-}
-
-func (r *ByteReader) Read(p []byte) (n int, err error) {
-	if r.pos >= len(r.data) {
-		return 0, io.EOF
-	}
-	n = copy(p, r.data[r.pos:])
-	r.pos += n
-	return n, nil
-}
-
-// Close is a no-op.
-func (r *ByteReader) Close() error {
-	return nil
 }
 
 // GetSchemaVersion returns the current schema version, which is the number of

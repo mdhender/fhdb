@@ -11,18 +11,17 @@ import (
 )
 
 // newCreateReportsCmd builds "create reports": render per-species turn reports
-// from a game's store as sp%02d.rpt.t%d.
+// from a game's store and save them in the database.
 func newCreateReportsCmd(createFlags *ff.FlagSet) *ff.Command {
 	fs := ff.NewFlagSet("reports").SetParent(createFlags)
 	path := fs.StringLong("path", "", "Path to the game directory")
-	out := fs.StringLong("out", ".", "Output directory for reports")
 	species := fs.IntLong("species", 0, "Species number (0 = all)")
 	skipLog := fs.BoolLong("skip-log", "Omit the prepended event log of the turn")
 
 	return &ff.Command{
 		Name:      "reports",
-		Usage:     "fh create reports --path GAMEDIR [--out DIR] [--species N]",
-		ShortHelp: "Create turn reports from a game's store",
+		Usage:     "fh create reports --path GAMEDIR [--species N]",
+		ShortHelp: "Create turn reports and save them in the game's store",
 		Flags:     fs,
 		Exec: func(ctx context.Context, args []string) error {
 			if err := requireFlags(fs, "path"); err != nil {
@@ -34,7 +33,14 @@ func newCreateReportsCmd(createFlags *ff.FlagSet) *ff.Command {
 			}
 			defer st.Close()
 
-			return writeReports(ctx, engine.New(st, gameID), *out, *species, engine.ReportOptions{SkipLog: *skipLog})
+			turn, saved, err := engine.New(st, gameID).SaveReports(ctx, *species, engine.ReportOptions{SkipLog: *skipLog})
+			if err != nil {
+				return fmt.Errorf("create reports: %w", err)
+			}
+			for _, spID := range saved {
+				fmt.Printf("fh: saved report for sp%02d turn %d\n", spID, turn)
+			}
+			return nil
 		},
 	}
 }
