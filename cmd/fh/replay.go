@@ -2,11 +2,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 
-	"github.com/mdhender/fhdb/internal/cerrs"
 	"github.com/mdhender/fhdb/internal/data/store"
 	"github.com/mdhender/fhdb/internal/engine"
 	"github.com/peterbourgon/ff/v4"
@@ -17,7 +15,7 @@ import (
 // the turn's reports. The same inputs always produce the same reports.
 func newReplayCmd(rootFlags *ff.FlagSet) *ff.Command {
 	fs := ff.NewFlagSet("replay").SetParent(rootFlags)
-	state := fs.StringLong("state", "", "Game directory or JSON state directory at the start of the turn")
+	state := fs.StringLong("state", "", "Game directory at the start of the turn")
 	ordersDir := fs.StringLong("orders", "", "Directory holding the sp0X.ord order files (default: the state directory)")
 	seed := fs.Uint64Long("seed", engine.DefaultSeed, "Seed for the random numbers")
 	out := fs.StringLong("out", ".", "Output directory for reports")
@@ -61,25 +59,17 @@ func replayTurn(ctx context.Context, stateDir, ordersDir, outDir string, seed ui
 	defer st.Close()
 
 	eng := engine.New(st, gameID).WithSeed(seed)
-	if src, srcID, err := openGame(ctx, stateDir); err == nil {
-		w, loadErr := src.LoadWorld(ctx, srcID)
-		src.Close()
-		if loadErr != nil {
-			return fmt.Errorf("load state: %w", loadErr)
-		}
-		if err := eng.IngestWorld(ctx, w); err != nil {
-			return fmt.Errorf("ingest state: %w", err)
-		}
-	} else if errors.Is(err, cerrs.ErrNotExist) {
-		if err := eng.IngestDir(ctx, stateDir); err != nil {
-			return fmt.Errorf("load state: %w", err)
-		}
-	} else {
+	src, srcID, err := openGame(ctx, stateDir)
+	if err != nil {
 		return fmt.Errorf("load state: %w", err)
 	}
-	w, err := eng.LoadWorld(ctx)
+	w, err := src.LoadWorld(ctx, srcID)
+	src.Close()
 	if err != nil {
-		return fmt.Errorf("load world: %w", err)
+		return fmt.Errorf("load state: %w", err)
+	}
+	if err := eng.IngestWorld(ctx, w); err != nil {
+		return fmt.Errorf("ingest state: %w", err)
 	}
 	orders, err := readOrders(ordersDir, w)
 	if err != nil {

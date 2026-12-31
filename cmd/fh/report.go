@@ -10,49 +10,6 @@ import (
 	"github.com/peterbourgon/ff/v4"
 )
 
-// newImportCmd builds the "import" command: it ingests a JSON state directory
-// (galaxy.json, systems.json, species.NNN.json, the per-species logs and the
-// locations index) into an existing game's store as that game's world state.
-// The game directory must already have been created with "fh create game".
-func newImportCmd(rootFlags *ff.FlagSet) *ff.Command {
-	importFlags := ff.NewFlagSet("import").SetParent(rootFlags)
-
-	jsonFlags := ff.NewFlagSet("json").SetParent(importFlags)
-	path := jsonFlags.StringLong("path", "", "Path to the game directory")
-	dir := jsonFlags.StringLong("dir", ".", "Source directory holding galaxy.json, systems.json, species.NNN.json, sp0X.log")
-	jsonCmd := &ff.Command{
-		Name:      "json",
-		Usage:     "fh import json --path GAMEDIR --dir SRC",
-		ShortHelp: "Ingest a JSON state directory into a game's store",
-		Flags:     jsonFlags,
-		Exec: func(ctx context.Context, args []string) error {
-			if err := requireFlags(jsonFlags, "path", "dir"); err != nil {
-				return err
-			}
-			st, gameID, err := openGame(ctx, *path)
-			if err != nil {
-				return err
-			}
-			defer st.Close()
-
-			eng := engine.New(st, gameID)
-			if err := eng.IngestDir(ctx, *dir); err != nil {
-				return fmt.Errorf("import: %w", err)
-			}
-			fmt.Printf("fh: import: ingested %q into game %q\n", *dir, gameID)
-			return nil
-		},
-	}
-
-	return &ff.Command{
-		Name:        "import",
-		Usage:       "fh import <subcommand>",
-		ShortHelp:   "Import game data",
-		Flags:       importFlags,
-		Subcommands: []*ff.Command{jsonCmd},
-	}
-}
-
 // newCreateReportsCmd builds "create reports": render per-species turn reports
 // from a game's store as sp%02d.rpt.t%d.
 func newCreateReportsCmd(createFlags *ff.FlagSet) *ff.Command {

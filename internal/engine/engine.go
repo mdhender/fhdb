@@ -55,16 +55,6 @@ func (e *Engine) IngestWorld(ctx context.Context, w *model.World) error {
 	return e.store.IngestWorld(ctx, e.gameID, w)
 }
 
-// IngestDir reads an fhc state directory (its export-json output, per-species
-// logs, and locations index) and persists it as this engine's game state.
-func (e *Engine) IngestDir(ctx context.Context, dir string) error {
-	w, err := LoadWorldFromDir(dir)
-	if err != nil {
-		return err
-	}
-	return e.IngestWorld(ctx, w)
-}
-
 // LoadWorld reads this engine's game state back from the store into memory.
 func (e *Engine) LoadWorld(ctx context.Context) (*model.World, error) {
 	return e.store.LoadWorld(ctx, e.gameID)
