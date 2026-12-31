@@ -44,11 +44,12 @@ func prepareConn(conn *sqlite.Conn) error {
 var appSchema = sqlitemigration.Schema{
 	Migrations: []string{
 		`
--- games & turns
-CREATE TABLE IF NOT EXISTS game (
+-- games & turns (master_seed defaults to 0x19191111 = 421073169)
+CREATE TABLE IF NOT EXISTS games (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  master_seed INTEGER NOT NULL DEFAULT 421073169
 );
 
 CREATE TABLE IF NOT EXISTS turn (
@@ -58,7 +59,7 @@ CREATE TABLE IF NOT EXISTS turn (
   started_at TEXT NOT NULL,
   ended_at TEXT,
   PRIMARY KEY (game_id, num),
-  FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
+  FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
 );
 
 -- world snapshots
@@ -86,34 +87,31 @@ CREATE TABLE IF NOT EXISTS orders (
   FOREIGN KEY (game_id, turn_num) REFERENCES turn(game_id, num) ON DELETE CASCADE
 );
 
--- reports
+-- per-species turn reports
 CREATE TABLE IF NOT EXISTS report (
-  game_id TEXT NOT NULL,
-  turn_num INTEGER NOT NULL,
-  actor TEXT NOT NULL,
-  mime TEXT NOT NULL,
-  body BLOB NOT NULL,
-  PRIMARY KEY (game_id, turn_num, actor, mime),
-  FOREIGN KEY (game_id, turn_num) REFERENCES turn(game_id, num) ON DELETE CASCADE
+  game_id     TEXT NOT NULL,
+  turn_number INTEGER NOT NULL,
+  sp_no       INTEGER NOT NULL,
+  body        TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (game_id, turn_number, sp_no),
+  FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
 );
 
 -- indexes
 CREATE INDEX IF NOT EXISTS idx_turn_game_started ON turn(game_id, started_at);
-`,
-		// Migration 2: the fh domain model. Unlike the generic entity-blob
-		// tables above, these store stars/planets/species/namplas/ships as
-		// first-class rows so the engine can render player reports from
-		// structured state. Array-valued columns (gas mixes, tech vectors,
-		// item inventories, contact bitfields) are JSON text. Every table is
-		// scoped to a game and cascades on game deletion.
-		`
+
+-- fh domain model: stars, planets, species, namplas, ships, locations,
+-- transactions, messages, and home system templates. Array-valued columns
+-- (gas mixes, tech vectors, item inventories, contact bitfields) are JSON text.
+-- Every table is scoped to a game and cascades on game deletion.
 CREATE TABLE IF NOT EXISTS fh_galaxy (
   game_id       TEXT PRIMARY KEY,
   turn_number   INTEGER NOT NULL,
   num_species   INTEGER NOT NULL,
   d_num_species INTEGER NOT NULL,
   radius        INTEGER NOT NULL,
-  FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
+  FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS fh_system (
@@ -132,7 +130,7 @@ CREATE TABLE IF NOT EXISTS fh_system (
   message     INTEGER NOT NULL,
   visited_by  TEXT NOT NULL,
   PRIMARY KEY (game_id, x, y, z),
-  FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
+  FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS fh_planet (
@@ -153,7 +151,7 @@ CREATE TABLE IF NOT EXISTS fh_planet (
   econ_efficiency   INTEGER NOT NULL,
   message           INTEGER NOT NULL,
   PRIMARY KEY (game_id, sys_x, sys_y, sys_z, orbit),
-  FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
+  FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS fh_species (
@@ -187,7 +185,7 @@ CREATE TABLE IF NOT EXISTS fh_species (
   num_ships          INTEGER NOT NULL,
   log                BLOB,
   PRIMARY KEY (game_id, sp_no),
-  FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
+  FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS fh_nampla (
@@ -218,7 +216,7 @@ CREATE TABLE IF NOT EXISTS fh_nampla (
   message         INTEGER NOT NULL,
   special         INTEGER NOT NULL,
   PRIMARY KEY (game_id, sp_no, idx),
-  FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
+  FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS fh_ship (
@@ -246,7 +244,7 @@ CREATE TABLE IF NOT EXISTS fh_ship (
   unloading_point      INTEGER NOT NULL,
   special              INTEGER NOT NULL,
   PRIMARY KEY (game_id, sp_no, idx),
-  FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
+  FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS fh_location (
@@ -257,10 +255,9 @@ CREATE TABLE IF NOT EXISTS fh_location (
   y       INTEGER NOT NULL,
   z       INTEGER NOT NULL,
   PRIMARY KEY (game_id, seq),
-  FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
+  FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
 );
-`,
-		`
+
 -- interspecies transactions and message texts (#75)
 CREATE TABLE IF NOT EXISTS fh_transaction (
   game_id   TEXT NOT NULL,
@@ -280,7 +277,7 @@ CREATE TABLE IF NOT EXISTS fh_transaction (
   number3   INTEGER NOT NULL,
   name3     TEXT NOT NULL,
   PRIMARY KEY (game_id, seq),
-  FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
+  FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS fh_message (
@@ -288,10 +285,9 @@ CREATE TABLE IF NOT EXISTS fh_message (
   number  INTEGER NOT NULL,
   text    TEXT NOT NULL,
   PRIMARY KEY (game_id, number),
-  FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
+  FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
 );
-`,
-		`
+
 -- home system templates, keyed by their number of planets (#77)
 CREATE TABLE IF NOT EXISTS fh_template_planet (
   game_id           TEXT NOT NULL,
@@ -309,26 +305,8 @@ CREATE TABLE IF NOT EXISTS fh_template_planet (
   econ_efficiency   INTEGER NOT NULL,
   message           INTEGER NOT NULL,
   PRIMARY KEY (game_id, num_planets, orbit),
-  FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
+  FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
 );
-`,
-		`
--- replace legacy report table with per-species turn reports
-DROP TABLE IF EXISTS report;
-CREATE TABLE report (
-  game_id     TEXT NOT NULL,
-  turn_number INTEGER NOT NULL,
-  sp_no       INTEGER NOT NULL,
-  body        TEXT NOT NULL,
-  created_at  TEXT NOT NULL,
-  PRIMARY KEY (game_id, turn_number, sp_no),
-  FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
-);
-`,
-		`
--- rename game -> games and record the game's master RNG seed (default 0x19191111 = 421073169)
-ALTER TABLE game RENAME TO games;
-ALTER TABLE games ADD COLUMN master_seed INTEGER NOT NULL DEFAULT 421073169;
 `,
 	},
 }
