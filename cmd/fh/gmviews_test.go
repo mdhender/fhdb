@@ -38,7 +38,7 @@ func tryFH(t *testing.T, args ...string) (string, error) {
 // engine printed an error and carried on.
 func TestScanStopsOnInvalidArguments(t *testing.T) {
 	game := filepath.Join(t.TempDir(), "game")
-	runFH(t, "create", "game", "--path", game, "--id", "default", "--store-type", "json")
+	runFH(t, "create", "game", "--path", game, "--id", "default")
 	runFH(t, "create", "galaxy", "--path", game, "--num-species", "9")
 	runFH(t, "create", "home-system-templates", "--path", game)
 	runFH(t, "create", "species", "--path", game, "--config", "../../testdata/behaviour/species.cfg", "--min-distance", "6")

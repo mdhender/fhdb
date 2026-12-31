@@ -4,8 +4,8 @@
 // transactions (interspecies.dat) and message texts (m<number>.msg). This is the
 // layout the retired fhc engine's `export json` wrote (#61).
 //
-// It is shared by the engine's import path (LoadWorldFromDir, `fh import
-// json`, `fh replay`) and by the JSON store backend (internal/data/store).
+// It is used by the engine's import path (LoadWorldFromDir, `fh import json`,
+// `fh replay`).
 package fhjson
 
 import "github.com/mdhender/fhdb/internal/model"

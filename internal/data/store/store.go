@@ -7,12 +7,10 @@ import (
 	"github.com/mdhender/fhdb/internal/model"
 )
 
-// Store is the interface every game-data backend implements. It is
-// deliberately small: the whole game World is loaded and saved as a unit, so
-// the report renderer is agnostic to whether the backing store is binary .dat
-// files, JSON files, or SQLite. Backends are constructed through Open / Create
-// (see factory.go), which resolve the backend from a game directory's
-// far-horizons.json config.
+// Store is the persistence interface for Far Horizons game state. It is
+// deliberately small: the whole game World is loaded and saved as a unit.
+// Stores are constructed through Open / Create (see factory.go), which read a
+// game directory's far-horizons.json config and open its SQLite database.
 //
 // Backend-specific operations (SQLite schema versioning, turn/snapshot/order
 // tables, etc.) are NOT part of this interface; they remain concrete methods on

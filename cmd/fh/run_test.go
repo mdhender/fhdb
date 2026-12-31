@@ -29,12 +29,11 @@ func runFH(t *testing.T, args ...string) {
 // would: setup, then four turns of default orders, one `fh run` per phase,
 // closing the turn with `fh close turn` after setup and after every turn
 // (#78), so that each report holds only its own turn's events.
-// The game uses the JSON store, whose directory is a state directory `fh
-// replay` reads, so each turn is also replayed from the game as it stood
-// before the turn's phases, and the reports of the two must be identical.
+// Each turn is also replayed with `fh replay` from the game as it stood before
+// the turn's phases, and the reports of the two must be identical.
 func TestGameWithFhAlone(t *testing.T) {
 	game := filepath.Join(t.TempDir(), "game")
-	runFH(t, "create", "game", "--path", game, "--id", "default", "--store-type", "json")
+	runFH(t, "create", "game", "--path", game, "--id", "default")
 	runFH(t, "create", "galaxy", "--path", game, "--num-species", "9")
 	runFH(t, "create", "home-system-templates", "--path", game)
 	runFH(t, "create", "species", "--path", game, "--config", "../../testdata/behaviour/species.cfg", "--min-distance", "6")
@@ -223,7 +222,7 @@ func TestFlagNamesHaveOneMeaning(t *testing.T) {
 // for a second try.
 func TestCloseTurnLeavesGameWhenReportsFail(t *testing.T) {
 	game := filepath.Join(t.TempDir(), "game")
-	runFH(t, "create", "game", "--path", game, "--id", "default", "--store-type", "json")
+	runFH(t, "create", "game", "--path", game, "--id", "default")
 	runFH(t, "create", "galaxy", "--path", game, "--num-species", "9")
 	runFH(t, "create", "home-system-templates", "--path", game)
 	runFH(t, "create", "species", "--path", game, "--config", "../../testdata/behaviour/species.cfg", "--min-distance", "6")

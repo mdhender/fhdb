@@ -2,8 +2,8 @@ package engine
 
 // Ingest builds an in-memory model.World from a JSON state directory
 // (galaxy.json, systems.json, species.NNN.json, the per-species event logs
-// spNN.log and the locations index locations.dat), the layout the JSON store
-// writes. The parsing lives in internal/data/fhjson, shared with that store.
+// spNN.log and the locations index locations.dat). The parsing lives in
+// internal/data/fhjson.
 
 import (
 	"github.com/mdhender/fhdb/internal/data/fhjson"

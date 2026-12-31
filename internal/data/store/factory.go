@@ -17,7 +17,7 @@ const sqliteDBName = "game.db"
 type CreateOptions struct {
 	ID    string    // game identifier (required)
 	Name  string    // human-readable name (defaults to ID)
-	Type  StoreType // backend; defaults to StoreBinary
+	Type  StoreType // backend; defaults to StoreSQLite
 	Force bool      // overwrite an existing game in the directory
 }
 
@@ -29,7 +29,7 @@ func Create(ctx context.Context, dir string, opts CreateOptions) (Store, error) 
 		return nil, fmt.Errorf("game id is required")
 	}
 	if opts.Type == "" {
-		opts.Type = StoreBinary
+		opts.Type = StoreSQLite
 	}
 	if !opts.Type.Valid() {
 		return nil, fmt.Errorf("invalid store type %q", opts.Type)
@@ -64,22 +64,15 @@ func Create(ctx context.Context, dir string, opts CreateOptions) (Store, error) 
 		return nil, err
 	}
 
-	switch opts.Type {
-	case StoreSQLite:
-		st, err := NewSQLiteStore(filepath.Join(dir, sqliteDBName), opts.Force)
-		if err != nil {
-			return nil, err
-		}
-		if err := st.CreateGame(ctx, opts.ID, name); err != nil {
-			st.Close()
-			return nil, fmt.Errorf("create game row: %w", err)
-		}
-		return st, nil
-	case StoreJSON:
-		return newJSONStore(dir), nil
-	default: // StoreBinary
-		return newBinaryStore(dir), nil
+	st, err := NewSQLiteStore(filepath.Join(dir, sqliteDBName), opts.Force)
+	if err != nil {
+		return nil, err
 	}
+	if err := st.CreateGame(ctx, opts.ID, name); err != nil {
+		st.Close()
+		return nil, fmt.Errorf("create game row: %w", err)
+	}
+	return st, nil
 }
 
 // Open resolves the backend recorded in dir's far-horizons.json and opens it.
@@ -88,14 +81,8 @@ func Open(_ context.Context, dir string) (Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	switch cfg.Store.Type {
-	case StoreSQLite:
-		return OpenSQLiteStore(filepath.Join(dir, sqliteDBName))
-	case StoreJSON:
-		return newJSONStore(dir), nil
-	case StoreBinary:
-		return newBinaryStore(dir), nil
-	default:
+	if cfg.Store.Type != StoreSQLite {
 		return nil, fmt.Errorf("invalid store type %q", cfg.Store.Type)
 	}
+	return OpenSQLiteStore(filepath.Join(dir, sqliteDBName))
 }

@@ -21,24 +21,13 @@ const ConfigVersion = 1
 type StoreType string
 
 const (
-	// StoreBinary persists game state as the classic Far Horizons binary
-	// .dat files (galaxy.dat, stars.dat, planets.dat, sp%02d.dat, ...).
-	StoreBinary StoreType = "binary"
-	// StoreJSON persists game state as the fhc JSON export files
-	// (galaxy.json, systems.json, species.%03d.json, ...).
-	StoreJSON StoreType = "json"
 	// StoreSQLite persists game state in a SQLite database (game.db).
 	StoreSQLite StoreType = "sqlite"
 )
 
 // Valid reports whether t is a known store type.
 func (t StoreType) Valid() bool {
-	switch t {
-	case StoreBinary, StoreJSON, StoreSQLite:
-		return true
-	default:
-		return false
-	}
+	return t == StoreSQLite
 }
 
 // GameConfig is the parsed far-horizons.json document.

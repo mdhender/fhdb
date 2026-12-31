@@ -10,43 +10,53 @@ import (
 	"github.com/mdhender/fhdb/internal/model"
 )
 
-// TestRoundTripAllBackends builds a representative World, persists it through
-// each store backend, reloads it, and asserts the reloaded World is identical
-// to the original. This proves all three backends serialize model.World
-// losslessly (the engine renders reports from the loaded World, so a lossless
-// round-trip is the foundation of cross-backend report parity).
-func TestRoundTripAllBackends(t *testing.T) {
+// TestRoundTrip builds a representative World, persists it through the SQLite
+// store, reloads it, and asserts the reloaded World is identical to the
+// original.
+func TestRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	const gameID = "alpha"
 
-	for _, typ := range []store.StoreType{store.StoreBinary, store.StoreJSON, store.StoreSQLite} {
+	dir := filepath.Join(t.TempDir(), "game")
+	want := buildWorld()
+
+	st, err := store.Create(ctx, dir, store.CreateOptions{ID: gameID})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := st.IngestWorld(ctx, gameID, want); err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	st2, err := store.Open(ctx, dir)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer st2.Close()
+	got, err := st2.LoadWorld(ctx, gameID)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+
+	if wj, gj := dump(t, want), dump(t, got); wj != gj {
+		t.Errorf("round-trip mismatch\n--- want ---\n%s\n--- got ---\n%s", wj, gj)
+	}
+}
+
+// TestRejectsRemovedStoreTypes checks that only the sqlite store type is accepted.
+func TestRejectsRemovedStoreTypes(t *testing.T) {
+	ctx := context.Background()
+	for _, typ := range []store.StoreType{"binary", "json"} {
 		t.Run(string(typ), func(t *testing.T) {
+			if typ.Valid() {
+				t.Errorf("StoreType(%q).Valid() = true, want false", typ)
+			}
 			dir := filepath.Join(t.TempDir(), "game")
-			want := buildWorld()
-
-			st, err := store.Create(ctx, dir, store.CreateOptions{ID: gameID, Type: typ})
-			if err != nil {
-				t.Fatalf("create: %v", err)
-			}
-			if err := st.IngestWorld(ctx, gameID, want); err != nil {
-				t.Fatalf("ingest: %v", err)
-			}
-			if err := st.Close(); err != nil {
-				t.Fatalf("close: %v", err)
-			}
-
-			st2, err := store.Open(ctx, dir)
-			if err != nil {
-				t.Fatalf("open: %v", err)
-			}
-			defer st2.Close()
-			got, err := st2.LoadWorld(ctx, gameID)
-			if err != nil {
-				t.Fatalf("load: %v", err)
-			}
-
-			if wj, gj := dump(t, want), dump(t, got); wj != gj {
-				t.Errorf("round-trip mismatch for %s store\n--- want ---\n%s\n--- got ---\n%s", typ, wj, gj)
+			if _, err := store.Create(ctx, dir, store.CreateOptions{ID: "g", Type: typ}); err == nil {
+				t.Errorf("Create with type %q succeeded, want error", typ)
 			}
 		})
 	}
@@ -74,9 +84,7 @@ func dump(t *testing.T, w *model.World) string {
 }
 
 // buildWorld returns a small but fully-populated World exercising every model
-// field that the stores persist. The JSON store encodes star Type and Color
-// as single chars, so star types are those a galaxy has, and all
-// scalars stay within the binary record field widths.
+// field that the store persists.
 func buildWorld() *model.World {
 	w := &model.World{
 		Galaxy: model.Galaxy{TurnNumber: 3, NumSpecies: 2, DNumSpecies: 4, Radius: 12},

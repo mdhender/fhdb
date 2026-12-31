@@ -9,19 +9,17 @@ import (
 )
 
 // newCreateGameCmd builds "create game": create a new game directory, write its
-// far-horizons.json config, and initialize the chosen store backend. The store
-// type defaults to binary; gamemasters pick binary, json, or sqlite.
+// far-horizons.json config, and initialize the SQLite store.
 func newCreateGameCmd(parent *ff.FlagSet) *ff.Command {
 	fs := ff.NewFlagSet("game").SetParent(parent)
 	path := fs.StringLong("path", "", "Path to the game directory")
 	id := fs.StringLong("id", "", "Game ID")
 	name := fs.StringLong("name", "", "Human-readable game name (defaults to ID)")
-	storeType := fs.StringLong("store-type", string(store.StoreBinary), "Store backend: binary, json, or sqlite")
 	force := fs.BoolLong("force", "Overwrite an existing game in the directory")
 
 	return &ff.Command{
 		Name:      "game",
-		Usage:     "fh create game --path DIR --id ID [--store-type binary|json|sqlite]",
+		Usage:     "fh create game --path DIR --id ID",
 		ShortHelp: "Create a new game directory and data store",
 		Flags:     fs,
 		Exec: func(ctx context.Context, args []string) error {
@@ -31,14 +29,14 @@ func newCreateGameCmd(parent *ff.FlagSet) *ff.Command {
 			st, err := store.Create(ctx, *path, store.CreateOptions{
 				ID:    *id,
 				Name:  *name,
-				Type:  store.StoreType(*storeType),
+				Type:  store.StoreSQLite,
 				Force: *force,
 			})
 			if err != nil {
 				return fmt.Errorf("create game: %w", err)
 			}
 			defer st.Close()
-			fmt.Printf("fh: create game: initialized %s store for game %q in %s\n", *storeType, *id, *path)
+			fmt.Printf("fh: create game: initialized %s store for game %q in %s\n", store.StoreSQLite, *id, *path)
 			return nil
 		},
 	}

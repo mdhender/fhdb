@@ -12,8 +12,8 @@ import (
 
 // newImportCmd builds the "import" command: it ingests a JSON state directory
 // (galaxy.json, systems.json, species.NNN.json, the per-species logs and the
-// locations index, as the JSON store writes them) into an existing game's store as that game's world state. The game directory must
-// already have been created with "fh create game".
+// locations index) into an existing game's store as that game's world state.
+// The game directory must already have been created with "fh create game".
 func newImportCmd(rootFlags *ff.FlagSet) *ff.Command {
 	importFlags := ff.NewFlagSet("import").SetParent(rootFlags)
 
