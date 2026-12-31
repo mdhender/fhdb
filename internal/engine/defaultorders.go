@@ -8,12 +8,15 @@ import (
 	"github.com/mdhender/fhdb/internal/model"
 )
 
+// NoOrdersMessage is added to the event log of a species that received
+// default orders.
+const NoOrdersMessage = "no orders were received before the processing deadline.\n"
+
 // CreateOrders writes default orders for the species of the game that want
-// says need them, in species order, and appends message (the gamemaster's
-// note to a species that sent no orders, fhc's noorders.txt) to each one's
+// says need them, in species order, and appends NoOrdersMessage to each one's
 // log. It returns the orders, keyed by species number.
 // fhc: createOrders.
-func (e *Engine) CreateOrders(ctx context.Context, message []byte, want func(speciesNumber int) bool) (Orders, error) {
+func (e *Engine) CreateOrders(ctx context.Context, want func(speciesNumber int) bool) (Orders, error) {
 	// The orders are worked out on a copy of the world: writing them
 	// changes ships and planets in memory, which fhc never saves.
 	scratch, err := e.LoadWorld(ctx)
@@ -25,7 +28,7 @@ func (e *Engine) CreateOrders(ctx context.Context, message []byte, want func(spe
 		return nil, err
 	}
 	orders := Orders{}
-	note := messageText(message)
+	note := []byte(NoOrdersMessage)
 	for _, sp := range speciesInOrder(scratch) {
 		if !want(sp.ID) {
 			continue
@@ -38,26 +41,6 @@ func (e *Engine) CreateOrders(ctx context.Context, message []byte, want func(spe
 		return nil, err
 	}
 	return orders, nil
-}
-
-// messageText returns message as fhc copies a text file into a log: line
-// by line, each line ended at its first CR or LF with a single LF and cut to
-// 130 bytes.
-func messageText(message []byte) []byte {
-	var out []byte
-	for len(message) > 0 {
-		line := message
-		if i := bytes.IndexByte(message, '\n'); i >= 0 {
-			line, message = message[:i+1], message[i+1:]
-		} else {
-			message = nil
-		}
-		if i := bytes.IndexAny(line, "\r\n"); i >= 0 {
-			line = append(line[:i:i], '\n')
-		}
-		out = append(out, line[:min(len(line), 130)]...)
-	}
-	return out
 }
 
 // DefaultOrders returns the orders fh gives a species that sent none: it

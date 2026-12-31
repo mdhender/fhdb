@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 
@@ -324,6 +325,11 @@ CREATE TABLE report (
   FOREIGN KEY (game_id) REFERENCES game(id) ON DELETE CASCADE
 );
 `,
+		`
+-- rename game -> games and record the game's master RNG seed (default 0x19191111 = 421073169)
+ALTER TABLE game RENAME TO games;
+ALTER TABLE games ADD COLUMN master_seed INTEGER NOT NULL DEFAULT 421073169;
+`,
 	},
 }
 
@@ -385,8 +391,11 @@ func NewSQLiteStore(dbPath string, force bool) (*SQLiteStore, error) {
 	return &SQLiteStore{pool: pool}, nil
 }
 
-// CreateGame inserts a new game.
-func (s *SQLiteStore) CreateGame(ctx context.Context, id, name string) error {
+// CreateGame inserts a new game. If masterSeed is 0, DefaultMasterSeed is used.
+func (s *SQLiteStore) CreateGame(ctx context.Context, id, name string, masterSeed uint64) error {
+	if masterSeed == 0 {
+		masterSeed = DefaultMasterSeed
+	}
 	conn, err := s.pool.Take(ctx)
 	if err != nil {
 		return err
@@ -394,11 +403,11 @@ func (s *SQLiteStore) CreateGame(ctx context.Context, id, name string) error {
 	defer s.pool.Put(conn)
 
 	return sqlitex.Execute(conn, `
-		INSERT INTO game (id, name, created_at) VALUES (?, ?, datetime('now'))
-	`, &sqlitex.ExecOptions{Args: []any{id, name}})
+		INSERT INTO games (id, name, master_seed, created_at) VALUES (?, ?, ?, datetime('now'))
+	`, &sqlitex.ExecOptions{Args: []any{id, name, int64(masterSeed)}})
 }
 
-// GetGame retrieves game metadata.
+// GetGame retrieves game metadata by ID.
 func (s *SQLiteStore) GetGame(ctx context.Context, id string) (*Game, error) {
 	conn, err := s.pool.Take(ctx)
 	if err != nil {
@@ -408,14 +417,15 @@ func (s *SQLiteStore) GetGame(ctx context.Context, id string) (*Game, error) {
 
 	var game *Game
 	err = sqlitex.Execute(conn, `
-		SELECT id, name, created_at FROM game WHERE id = ?
+		SELECT id, name, master_seed, created_at FROM games WHERE id = ?
 	`, &sqlitex.ExecOptions{
 		Args: []any{id},
 		ResultFunc: func(stmt *sqlite.Stmt) error {
 			game = &Game{
-				ID:        stmt.ColumnText(0),
-				Name:      stmt.ColumnText(1),
-				CreatedAt: stmt.ColumnText(2),
+				ID:         stmt.ColumnText(0),
+				Name:       stmt.ColumnText(1),
+				MasterSeed: uint64(stmt.ColumnInt64(2)),
+				CreatedAt:  stmt.ColumnText(3),
 			}
 			return nil
 		},
@@ -424,9 +434,45 @@ func (s *SQLiteStore) GetGame(ctx context.Context, id string) (*Game, error) {
 		return nil, err
 	}
 	if game == nil {
-		return nil, cerrs.ErrNotImplemented // TODO: proper not found error
+		return nil, cerrs.ErrNotExist
 	}
 	return game, nil
+}
+
+// DefaultGame returns the sole game in the database, or an error if zero or
+// multiple games exist.
+func (s *SQLiteStore) DefaultGame(ctx context.Context) (*Game, error) {
+	conn, err := s.pool.Take(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer s.pool.Put(conn)
+
+	var games []*Game
+	err = sqlitex.Execute(conn, `
+		SELECT id, name, master_seed, created_at FROM games ORDER BY created_at, id
+	`, &sqlitex.ExecOptions{
+		ResultFunc: func(stmt *sqlite.Stmt) error {
+			games = append(games, &Game{
+				ID:         stmt.ColumnText(0),
+				Name:       stmt.ColumnText(1),
+				MasterSeed: uint64(stmt.ColumnInt64(2)),
+				CreatedAt:  stmt.ColumnText(3),
+			})
+			return nil
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	switch len(games) {
+	case 0:
+		return nil, cerrs.ErrNotExist
+	case 1:
+		return games[0], nil
+	default:
+		return nil, fmt.Errorf("database contains %d games; specify a game ID", len(games))
+	}
 }
 
 // CreateTurn inserts a new turn.

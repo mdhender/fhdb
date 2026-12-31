@@ -48,12 +48,6 @@ func speciesConfig(root string) string {
 }
 func scenariosDir(root string) string { return filepath.Join(root, "testdata", "scenarios") }
 
-// NoOrdersNote returns the gamemaster's note to a species given default
-// orders. root is the root of the repository.
-func NoOrdersNote(root string) ([]byte, error) {
-	return os.ReadFile(filepath.Join(root, "tools", "noorders.txt"))
-}
-
 // AllGames returns the default-orders game and every scenario under
 // testdata/scenarios, in name order. root is the root of the repository.
 func AllGames(root string) ([]Game, error) {

@@ -17,7 +17,7 @@ import (
 
 // loadWorld opens the game in dir and loads its state.
 func loadWorld(ctx context.Context, dir string) (*model.World, error) {
-	eng, closeStore, err := openEngine(ctx, dir, engine.DefaultSeed)
+	eng, closeStore, err := openEngine(ctx, dir, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +222,7 @@ func newShowCmd(rootFlags *ff.FlagSet) *ff.Command {
 			if err := requireFlags(reportFlags, "species"); err != nil {
 				return err
 			}
-			eng, closeStore, err := openEngine(ctx, *showPath, engine.DefaultSeed)
+			eng, closeStore, err := openEngine(ctx, *showPath, 0)
 			if err != nil {
 				return err
 			}

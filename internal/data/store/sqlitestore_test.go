@@ -24,7 +24,7 @@ func TestSaveLoadSnapshot(t *testing.T) {
 
 	ctx := context.Background()
 
-	if err := st.CreateGame(ctx, "game1", "Test Game"); err != nil {
+	if err := st.CreateGame(ctx, "game1", "Test Game", DefaultMasterSeed); err != nil {
 		t.Fatalf("failed to create game: %v", err)
 	}
 
@@ -76,7 +76,7 @@ func TestForeignKeyCascade(t *testing.T) {
 
 	ctx := context.Background()
 
-	if err := st.CreateGame(ctx, "game1", "Test Game"); err != nil {
+	if err := st.CreateGame(ctx, "game1", "Test Game", DefaultMasterSeed); err != nil {
 		t.Fatalf("failed to create game: %v", err)
 	}
 
@@ -96,7 +96,7 @@ func TestForeignKeyCascade(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to take conn: %v", err)
 	}
-	err = sqlitex.Execute(conn, "DELETE FROM game WHERE id = ?", &sqlitex.ExecOptions{Args: []any{"game1"}})
+	err = sqlitex.Execute(conn, "DELETE FROM games WHERE id = ?", &sqlitex.ExecOptions{Args: []any{"game1"}})
 	st.pool.Put(conn)
 	if err != nil {
 		t.Fatalf("failed to delete game: %v", err)
@@ -176,7 +176,7 @@ func TestSaveLoadReport(t *testing.T) {
 	}
 	defer st.Close()
 
-	if err := st.CreateGame(ctx, "g1", "Test Game"); err != nil {
+	if err := st.CreateGame(ctx, "g1", "Test Game", DefaultMasterSeed); err != nil {
 		t.Fatalf("create game: %v", err)
 	}
 
@@ -219,7 +219,7 @@ func TestSaveLoadReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("take conn: %v", err)
 	}
-	err = sqlitex.Execute(conn, "DELETE FROM game WHERE id = ?", &sqlitex.ExecOptions{Args: []any{"g1"}})
+	err = sqlitex.Execute(conn, "DELETE FROM games WHERE id = ?", &sqlitex.ExecOptions{Args: []any{"g1"}})
 	st.pool.Put(conn)
 	if err != nil {
 		t.Fatalf("delete game: %v", err)

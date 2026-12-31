@@ -18,7 +18,7 @@ func newRunCmd(rootFlags *ff.FlagSet) *ff.Command {
 	runFlags := ff.NewFlagSet("run").SetParent(rootFlags)
 	path := runFlags.StringLong("path", ".", "Path to the game directory")
 	ordersDir := runFlags.StringLong("orders", "", "Directory holding the sp0X.ord order files (default: the game directory)")
-	seed := runFlags.Uint64Long("seed", engine.DefaultSeed, "Seed for the random numbers")
+	seed := runFlags.Uint64Long("seed", 0, "Seed for the random numbers (default: game master seed)")
 
 	// phaseCmd builds the subcommand for one phase. phase picks the phase to
 	// run from the subcommand's own flags.
@@ -83,7 +83,7 @@ func newCreateLocationsCmd(parent *ff.FlagSet) *ff.Command {
 		ShortHelp: "Rebuild the locations index and update economic efficiency (same as fh run locations)",
 		Flags:     fs,
 		Exec: func(ctx context.Context, args []string) error {
-			return runPhase(ctx, *path, *path, engine.DefaultSeed, engine.PhaseLocations)
+			return runPhase(ctx, *path, *path, 0, engine.PhaseLocations)
 		},
 	}
 }
@@ -91,13 +91,16 @@ func newCreateLocationsCmd(parent *ff.FlagSet) *ff.Command {
 // runPhase runs one phase against the game in gameDir with the order files in
 // ordersDir. A species without an order file runs with no orders.
 func runPhase(ctx context.Context, gameDir, ordersDir string, seed uint64, phase string) error {
-	st, gameID, err := openGame(ctx, gameDir)
+	st, g, err := openGame(ctx, gameDir)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
 
-	w, err := st.LoadWorld(ctx, gameID)
+	if seed == 0 {
+		seed = g.MasterSeed
+	}
+	w, err := st.LoadWorld(ctx, g.ID)
 	if err != nil {
 		return fmt.Errorf("load world: %w", err)
 	}
@@ -106,10 +109,10 @@ func runPhase(ctx context.Context, gameDir, ordersDir string, seed uint64, phase
 		return err
 	}
 
-	if err := engine.New(st, gameID).WithSeed(seed).RunPhase(ctx, phase, orders); err != nil {
+	if err := engine.New(st, g.ID).WithSeed(seed).RunPhase(ctx, phase, orders); err != nil {
 		return err
 	}
-	fmt.Printf("fh: run %s: game %q\n", phase, gameID)
+	fmt.Printf("fh: run %s: game %q\n", phase, g.ID)
 	return nil
 }
 

@@ -69,7 +69,7 @@ func TestGameWithFhAlone(t *testing.T) {
 		{"combat"}, {"pre-departure"}, {"jump"}, {"production"},
 		{"post-arrival"}, {"locations"}, {"combat", "--strike"}, {"finish"},
 	}
-	createOrders := []string{"create", "orders", "--path", game, "--message", "../../tools/noorders.txt"}
+	createOrders := []string{"create", "orders", "--path", game}
 	for turn := 1; turn <= 4; turn++ {
 		// Turn 1 makes its orders after locations, later turns before.
 		if turn == 1 {
@@ -119,7 +119,7 @@ func TestGameWithFhAlone(t *testing.T) {
 			if bytes.Contains(got, []byte(homeScan)) {
 				t.Errorf("%s: holds the home system scan of setup", name)
 			}
-			for _, section := range []string{"Note from the gamemaster:", "Production orders:"} {
+			for _, section := range []string{engine.NoOrdersMessage, "Production orders:"} {
 				if n := bytes.Count(got, []byte(section)); n != 1 {
 					t.Errorf("%s: %q appears %d times; want 1", name, section, n)
 				}
@@ -192,8 +192,11 @@ func TestRunReadsDotEnv(t *testing.T) {
 		t.Fatalf("fh create game --path from-flag: %v", err)
 	}
 	for _, dir := range []string{"from-dotenv", "from-flag"} {
-		if _, err := os.Stat(filepath.Join(dir, "far-horizons.json")); err != nil {
+		if _, err := os.Stat(filepath.Join(dir, "game.db")); err != nil {
 			t.Errorf("%s: %v", dir, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "far-horizons.json")); !os.IsNotExist(err) {
+			t.Errorf("%s: far-horizons.json should not be created", dir)
 		}
 	}
 }
@@ -251,11 +254,11 @@ func TestCloseTurnLeavesGameWhenReportsFail(t *testing.T) {
 	runFH(t, "create", "home-system-templates", "--path", game)
 	runFH(t, "create", "species", "--path", game, "--config", "../../testdata/behaviour/species.cfg", "--min-distance", "6")
 
-	st, gameID, err := openGame(t.Context(), game)
+	st, g, err := openGame(t.Context(), game)
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = closeTurn(t.Context(), engine.New(failSaveReportsStore{st}, gameID))
+	err = closeTurn(t.Context(), engine.New(failSaveReportsStore{st}, g.ID))
 	st.Close()
 	if err == nil {
 		t.Fatal("closeTurn succeeded despite SaveReports failure")

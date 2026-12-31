@@ -13,13 +13,17 @@ import (
 )
 
 // openEngine opens the game in dir and returns an engine on it with the
-// given seed, and a function that closes the store.
+// given seed (or the game's master seed when seed is 0), and a function that
+// closes the store.
 func openEngine(ctx context.Context, dir string, seed uint64) (*engine.Engine, func(), error) {
-	st, gameID, err := openGame(ctx, dir)
+	st, g, err := openGame(ctx, dir)
 	if err != nil {
 		return nil, nil, err
 	}
-	return engine.New(st, gameID).WithSeed(seed), func() { st.Close() }, nil
+	if seed == 0 {
+		seed = g.MasterSeed
+	}
+	return engine.New(st, g.ID).WithSeed(seed), func() { st.Close() }, nil
 }
 
 // newCreateGalaxyCmd builds "create galaxy": generate the stars and planets
@@ -32,7 +36,7 @@ func newCreateGalaxyCmd(parent *ff.FlagSet) *ff.Command {
 	radius := fs.IntLong("radius", 0, "Galactic radius in parsecs (default: suggested from --stars)")
 	suggest := fs.BoolLong("suggest-values", "Print the suggested number of stars and radius, and create nothing")
 	lessCrowded := fs.BoolLong("less-crowded", "Suggest 50% more stars")
-	seed := fs.Uint64Long("seed", engine.DefaultSeed, "Seed for the random numbers")
+	seed := fs.Uint64Long("seed", 0, "Seed for the random numbers (default: game master seed)")
 	return &ff.Command{
 		Name:      "galaxy",
 		Usage:     "fh create galaxy --num-species N [--stars N] [--radius N] [--path GAMEDIR] [--seed N]",
@@ -83,7 +87,7 @@ func newCreateGalaxyCmd(parent *ff.FlagSet) *ff.Command {
 func newCreateTemplatesCmd(parent *ff.FlagSet) *ff.Command {
 	fs := ff.NewFlagSet("home-system-templates").SetParent(parent)
 	path := fs.StringLong("path", ".", "Path to the game directory")
-	seed := fs.Uint64Long("seed", engine.DefaultSeed, "Seed for the random numbers")
+	seed := fs.Uint64Long("seed", 0, "Seed for the random numbers (default: game master seed)")
 	return &ff.Command{
 		Name:      "home-system-templates",
 		Usage:     "fh create home-system-templates [--path GAMEDIR] [--seed N]",
@@ -110,7 +114,7 @@ func newCreateSpeciesCmd(parent *ff.FlagSet) *ff.Command {
 	path := fs.StringLong("path", ".", "Path to the game directory")
 	cfg := fs.StringLong("config", "", "Species configuration file (.cfg text, or .json)")
 	radius := fs.IntLong("min-distance", 10, "Minimum distance in parsecs between home systems")
-	seed := fs.Uint64Long("seed", engine.DefaultSeed, "Seed for the random numbers")
+	seed := fs.Uint64Long("seed", 0, "Seed for the random numbers (default: game master seed)")
 	return &ff.Command{
 		Name:      "species",
 		Usage:     "fh create species --config FILE [--min-distance N] [--path GAMEDIR] [--seed N]",
@@ -148,31 +152,23 @@ func newCreateOrdersCmd(parent *ff.FlagSet) *ff.Command {
 	fs := ff.NewFlagSet("orders").SetParent(parent)
 	path := fs.StringLong("path", ".", "Path to the game directory")
 	ordersDir := fs.StringLong("orders", "", "Directory holding the sp0X.ord order files (default: the game directory)")
-	message := fs.StringLong("message", "", "Note added to the log of each species given default orders (default: noorders.txt in the game directory)")
 	return &ff.Command{
 		Name:      "orders",
-		Usage:     "fh create orders [--path GAMEDIR] [--orders DIR] [--message FILE]",
+		Usage:     "fh create orders [--path GAMEDIR] [--orders DIR]",
 		ShortHelp: "Create default orders for species that have not sent theirs",
 		Flags:     fs,
 		Exec: func(ctx context.Context, args []string) error {
-			dir, msgPath := *ordersDir, *message
+			dir := *ordersDir
 			if dir == "" {
 				dir = *path
 			}
-			if msgPath == "" {
-				msgPath = filepath.Join(*path, "noorders.txt")
-			}
-			msg, err := os.ReadFile(msgPath)
-			if err != nil {
-				return err
-			}
-			eng, closeStore, err := openEngine(ctx, *path, engine.DefaultSeed)
+			eng, closeStore, err := openEngine(ctx, *path, 0)
 			if err != nil {
 				return err
 			}
 			defer closeStore()
 			ordersFile := func(n int) string { return filepath.Join(dir, fmt.Sprintf("sp%02d.ord", n)) }
-			orders, err := eng.CreateOrders(ctx, msg, func(n int) bool {
+			orders, err := eng.CreateOrders(ctx, func(n int) bool {
 				_, err := os.Stat(ordersFile(n))
 				return os.IsNotExist(err)
 			})
@@ -202,7 +198,7 @@ func newStatsCmd(rootFlags *ff.FlagSet) *ff.Command {
 		ShortHelp: "Show statistics",
 		Flags:     fs,
 		Exec: func(ctx context.Context, args []string) error {
-			eng, closeStore, err := openEngine(ctx, *path, engine.DefaultSeed)
+			eng, closeStore, err := openEngine(ctx, *path, 0)
 			if err != nil {
 				return err
 			}
@@ -227,7 +223,7 @@ func newTurnCmd(rootFlags *ff.FlagSet) *ff.Command {
 		ShortHelp: "Show the current turn number",
 		Flags:     fs,
 		Exec: func(ctx context.Context, args []string) error {
-			eng, closeStore, err := openEngine(ctx, *path, engine.DefaultSeed)
+			eng, closeStore, err := openEngine(ctx, *path, 0)
 			if err != nil {
 				return err
 			}
@@ -252,7 +248,7 @@ func newUpdateSpeciesCmd(parent *ff.FlagSet) *ff.Command {
 		ShortHelp: "Change a species' tech levels, economic units, home planet base or government type",
 		Flags:     fs,
 		Exec: func(ctx context.Context, args []string) error {
-			eng, closeStore, err := openEngine(ctx, *path, engine.DefaultSeed)
+			eng, closeStore, err := openEngine(ctx, *path, 0)
 			if err != nil {
 				return err
 			}

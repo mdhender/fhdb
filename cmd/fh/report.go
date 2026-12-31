@@ -27,13 +27,13 @@ func newCreateReportsCmd(createFlags *ff.FlagSet) *ff.Command {
 			if err := requireFlags(fs, "path"); err != nil {
 				return err
 			}
-			st, gameID, err := openGame(ctx, *path)
+			st, g, err := openGame(ctx, *path)
 			if err != nil {
 				return err
 			}
 			defer st.Close()
 
-			turn, saved, err := engine.New(st, gameID).SaveReports(ctx, *species, engine.ReportOptions{SkipLog: *skipLog})
+			turn, saved, err := engine.New(st, g.ID).SaveReports(ctx, *species, engine.ReportOptions{SkipLog: *skipLog})
 			if err != nil {
 				return fmt.Errorf("create reports: %w", err)
 			}

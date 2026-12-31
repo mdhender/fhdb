@@ -17,7 +17,7 @@ func newReplayCmd(rootFlags *ff.FlagSet) *ff.Command {
 	fs := ff.NewFlagSet("replay").SetParent(rootFlags)
 	state := fs.StringLong("state", "", "Game directory at the start of the turn")
 	ordersDir := fs.StringLong("orders", "", "Directory holding the sp0X.ord order files (default: the state directory)")
-	seed := fs.Uint64Long("seed", engine.DefaultSeed, "Seed for the random numbers")
+	seed := fs.Uint64Long("seed", 0, "Seed for the random numbers (default: game master seed)")
 	out := fs.StringLong("out", ".", "Output directory for reports")
 
 	return &ff.Command{
@@ -52,22 +52,25 @@ func replayTurn(ctx context.Context, stateDir, ordersDir, outDir string, seed ui
 	defer os.RemoveAll(tmp)
 
 	const gameID = "replay"
-	st, err := store.Create(ctx, tmp, store.CreateOptions{ID: gameID, Type: store.StoreSQLite})
+	src, srcGame, err := openGame(ctx, stateDir)
+	if err != nil {
+		return fmt.Errorf("load state: %w", err)
+	}
+	w, err := src.LoadWorld(ctx, srcGame.ID)
+	src.Close()
+	if err != nil {
+		return fmt.Errorf("load state: %w", err)
+	}
+	if seed == 0 {
+		seed = srcGame.MasterSeed
+	}
+	st, err := store.Create(ctx, tmp, store.CreateOptions{ID: gameID, MasterSeed: seed})
 	if err != nil {
 		return fmt.Errorf("create scratch game: %w", err)
 	}
 	defer st.Close()
 
 	eng := engine.New(st, gameID).WithSeed(seed)
-	src, srcID, err := openGame(ctx, stateDir)
-	if err != nil {
-		return fmt.Errorf("load state: %w", err)
-	}
-	w, err := src.LoadWorld(ctx, srcID)
-	src.Close()
-	if err != nil {
-		return fmt.Errorf("load state: %w", err)
-	}
 	if err := eng.IngestWorld(ctx, w); err != nil {
 		return fmt.Errorf("ingest state: %w", err)
 	}

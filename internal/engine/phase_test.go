@@ -35,7 +35,7 @@ func TestRunPhasePersists(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if err := st.CreateGame(ctx, "g", "run phase test"); err != nil {
+	if err := st.CreateGame(ctx, "g", "run phase test", store.DefaultMasterSeed); err != nil {
 		t.Fatal(err)
 	}
 	eng := engine.New(st, "g")

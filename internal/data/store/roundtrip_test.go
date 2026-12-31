@@ -46,20 +46,52 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
-// TestRejectsRemovedStoreTypes checks that only the sqlite store type is accepted.
-func TestRejectsRemovedStoreTypes(t *testing.T) {
+// TestGameMasterSeed checks that Create persists the supplied master seed in
+// the games table and defaults to DefaultMasterSeed (0x19191111) when omitted.
+func TestGameMasterSeed(t *testing.T) {
 	ctx := context.Background()
-	for _, typ := range []store.StoreType{"binary", "json"} {
-		t.Run(string(typ), func(t *testing.T) {
-			if typ.Valid() {
-				t.Errorf("StoreType(%q).Valid() = true, want false", typ)
-			}
-			dir := filepath.Join(t.TempDir(), "game")
-			if _, err := store.Create(ctx, dir, store.CreateOptions{ID: "g", Type: typ}); err == nil {
-				t.Errorf("Create with type %q succeeded, want error", typ)
-			}
+
+	t.Run("default seed", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "game")
+		st, err := store.Create(ctx, dir, store.CreateOptions{ID: "g1"})
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		defer st.Close()
+
+		g, err := st.DefaultGame(ctx)
+		if err != nil {
+			t.Fatalf("DefaultGame: %v", err)
+		}
+		if g.ID != "g1" || g.Name != "g1" {
+			t.Errorf("got game %+v, want ID/Name g1", g)
+		}
+		if g.MasterSeed != 0x19191111 {
+			t.Errorf("got MasterSeed 0x%x, want 0x19191111", g.MasterSeed)
+		}
+	})
+
+	t.Run("explicit seed", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "game")
+		const wantSeed uint64 = 0xdeadbeef
+		st, err := store.Create(ctx, dir, store.CreateOptions{
+			ID:         "g2",
+			Name:       "Game Two",
+			MasterSeed: wantSeed,
 		})
-	}
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		defer st.Close()
+
+		g, err := st.GetGame(ctx, "g2")
+		if err != nil {
+			t.Fatalf("GetGame: %v", err)
+		}
+		if g.Name != "Game Two" || g.MasterSeed != wantSeed {
+			t.Errorf("got game %+v, want Name=%q MasterSeed=0x%x", g, "Game Two", wantSeed)
+		}
+	})
 }
 
 // dump normalizes a World (clearing derived back-references that Resolve

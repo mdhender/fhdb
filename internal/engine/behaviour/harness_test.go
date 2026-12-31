@@ -77,7 +77,7 @@ func newEngine(t *testing.T, seed uint64) *engine.Engine {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	if err := st.CreateGame(t.Context(), "behaviour", "behaviour suite"); err != nil {
+	if err := st.CreateGame(t.Context(), "behaviour", "behaviour suite", store.DefaultMasterSeed); err != nil {
 		t.Fatal(err)
 	}
 	return engine.New(st, "behaviour").WithSeed(seed)
@@ -112,20 +112,18 @@ func play(t *testing.T, g game, visit func(step)) *model.World {
 	ctx := t.Context()
 	eng := newEngine(t, engine.DefaultSeed)
 	setUp(t, eng, g)
-	note, err := behaviour.NoOrdersNote(root)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var before *model.World
 	for k, orders := range g.Turns {
 		if err := eng.CloseTurn(ctx); err != nil {
 			t.Fatal(err)
 		}
 		if orders == nil {
-			if orders, err = eng.CreateOrders(ctx, note, func(int) bool { return true }); err != nil {
+			var err error
+			if orders, err = eng.CreateOrders(ctx, func(int) bool { return true }); err != nil {
 				t.Fatal(err)
 			}
 		}
+		var err error
 		if before, err = eng.LoadWorld(ctx); err != nil {
 			t.Fatal(err)
 		}

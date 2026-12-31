@@ -37,7 +37,7 @@ func newCloseTurnCmd(parent *ff.FlagSet) *ff.Command {
 			"If saving the reports fails, the game is left as it was.",
 		Flags: fs,
 		Exec: func(ctx context.Context, args []string) error {
-			eng, closeStore, err := openEngine(ctx, *path, engine.DefaultSeed)
+			eng, closeStore, err := openEngine(ctx, *path, 0)
 			if err != nil {
 				return err
 			}

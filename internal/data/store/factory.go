@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/mdhender/fhdb/internal/cerrs"
 )
@@ -15,24 +14,18 @@ const sqliteDBName = "game.db"
 
 // CreateOptions configures a new game directory.
 type CreateOptions struct {
-	ID    string    // game identifier (required)
-	Name  string    // human-readable name (defaults to ID)
-	Type  StoreType // backend; defaults to StoreSQLite
-	Force bool      // overwrite an existing game in the directory
+	ID         string // game identifier (required)
+	Name       string // human-readable name (defaults to ID)
+	MasterSeed uint64 // master RNG seed (defaults to DefaultMasterSeed)
+	Force      bool   // overwrite an existing game in the directory
 }
 
-// Create initializes a new game in dir: it writes far-horizons.json recording
-// the chosen backend and prepares that backend's backing store. The directory
-// is created if it does not exist.
+// Create initializes a new game in dir: it creates game.db, runs migrations,
+// and inserts the game row in the games table. The directory is created if it
+// does not exist.
 func Create(ctx context.Context, dir string, opts CreateOptions) (Store, error) {
 	if opts.ID == "" {
 		return nil, fmt.Errorf("game id is required")
-	}
-	if opts.Type == "" {
-		opts.Type = StoreSQLite
-	}
-	if !opts.Type.Valid() {
-		return nil, fmt.Errorf("invalid store type %q", opts.Type)
 	}
 
 	switch info, err := os.Stat(dir); {
@@ -40,7 +33,7 @@ func Create(ctx context.Context, dir string, opts CreateOptions) (Store, error) 
 		if !info.IsDir() {
 			return nil, fmt.Errorf("%s is not a directory", dir)
 		}
-		if _, err := os.Stat(filepath.Join(dir, ConfigFileName)); err == nil && !opts.Force {
+		if _, err := os.Stat(filepath.Join(dir, sqliteDBName)); err == nil && !opts.Force {
 			return nil, cerrs.ErrExists
 		}
 	case os.IsNotExist(err):
@@ -55,34 +48,23 @@ func Create(ctx context.Context, dir string, opts CreateOptions) (Store, error) 
 	if name == "" {
 		name = opts.ID
 	}
-	cfg := &GameConfig{
-		Version: ConfigVersion,
-		Game:    GameMeta{ID: opts.ID, Name: name, CreatedAt: time.Now().UTC().Format(time.RFC3339)},
-		Store:   StoreSection{Type: opts.Type},
-	}
-	if err := WriteConfig(dir, cfg); err != nil {
-		return nil, err
+	seed := opts.MasterSeed
+	if seed == 0 {
+		seed = DefaultMasterSeed
 	}
 
 	st, err := NewSQLiteStore(filepath.Join(dir, sqliteDBName), opts.Force)
 	if err != nil {
 		return nil, err
 	}
-	if err := st.CreateGame(ctx, opts.ID, name); err != nil {
+	if err := st.CreateGame(ctx, opts.ID, name, seed); err != nil {
 		st.Close()
 		return nil, fmt.Errorf("create game row: %w", err)
 	}
 	return st, nil
 }
 
-// Open resolves the backend recorded in dir's far-horizons.json and opens it.
+// Open opens the SQLite database in dir.
 func Open(_ context.Context, dir string) (Store, error) {
-	cfg, err := ReadConfig(dir)
-	if err != nil {
-		return nil, err
-	}
-	if cfg.Store.Type != StoreSQLite {
-		return nil, fmt.Errorf("invalid store type %q", cfg.Store.Type)
-	}
 	return OpenSQLiteStore(filepath.Join(dir, sqliteDBName))
 }
